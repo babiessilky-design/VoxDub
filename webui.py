@@ -2452,7 +2452,358 @@ def build_ui(theme=None, css=None):
                     outputs=[log_output, video_preview, result_files, start_btn],
                 )
 
-            # === Tab 2: 🎙️ Voice Library (MKtranslate-inspired) ===
+            # === Tab 2: 📝 Speech to Text (Audio / Video / Mic / URL -> SRT / TXT / VTT / ASS) ===
+            with gr.Tab(tr("Speech to Text"), id="stt"):
+                gr.Markdown(tr("STT Overview"))
+                _tb_sig = inspect.signature(gr.Textbox.__init__).parameters
+                _copy_kw = {"show_copy_button": True} if "show_copy_button" in _tb_sig else {}
+
+                stt_prev_recogn = gr.State(value=RECOGN_NAMES[DEFAULT_RECOGN])
+                with gr.Row():
+                    with gr.Column(scale=3):
+                        stt_file_input = gr.File(
+                            label=tr("Upload Audio or Video File"),
+                            type="filepath",
+                            file_types=[
+                                ".mp4", ".mkv", ".avi", ".mov", ".webm",
+                                ".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac",
+                            ],
+                        )
+                        stt_mic_input = gr.Audio(
+                            label=tr("Or Record / Drop Audio Clip"),
+                            type="filepath",
+                            sources=["microphone", "upload"],
+                        )
+                        with gr.Accordion(
+                            tr("Import from Video URL (YouTube, TikTok, etc.)"),
+                            open=False,
+                        ):
+                            with gr.Row():
+                                stt_url_input = gr.Textbox(
+                                    placeholder=tr("Paste a video URL here..."),
+                                    show_label=False,
+                                    scale=4,
+                                )
+                                stt_url_btn = gr.Button(
+                                    tr("Download URL"), variant="secondary", scale=1
+                                )
+                            stt_url_status = gr.Markdown("")
+
+                        stt_url_btn.click(
+                            fn=_download_video_from_url,
+                            inputs=[stt_url_input],
+                            outputs=[stt_file_input, stt_url_status],
+                        )
+
+                        with gr.Row():
+                            stt_recogn_choice = gr.Dropdown(
+                                choices=RECOGN_NAMES,
+                                value=RECOGN_NAMES[DEFAULT_RECOGN],
+                                label=tr("ASR Channel"),
+                                interactive=True,
+                            )
+                            stt_model_choice = gr.Dropdown(
+                                choices=FASTER_MODEL_NAMES,
+                                value=DEFAULT_MODEL,
+                                label=tr("Model"),
+                                interactive=True,
+                            )
+
+                        with gr.Row():
+                            stt_lang = gr.Dropdown(
+                                choices=[("Auto", "auto")] + LANG_CHOICES,
+                                value="auto",
+                                label=tr("Audio Language"),
+                                interactive=True,
+                            )
+                            stt_out_format = gr.Dropdown(
+                                choices=["srt", "txt", "vtt", "ass"],
+                                value="srt",
+                                label=tr("Output Subtitle Format"),
+                                interactive=True,
+                            )
+
+                        with gr.Row():
+                            stt_remove_noise = gr.Checkbox(
+                                label=tr("Noise Reduction"), value=False
+                            )
+                            stt_fix_punc = gr.Dropdown(
+                                choices=list(PUNC_OPTIONS.keys()),
+                                value=tr("Default punctuation"),
+                                label=tr("Punctuation Processing"),
+                                interactive=True,
+                            )
+
+                        with gr.Accordion(tr("Multi-Speaker Diarization"), open=False):
+                            with gr.Row():
+                                stt_enable_diariz = gr.Checkbox(
+                                    label=tr("Enable Speaker Diarization"), value=False
+                                )
+                                stt_spk_insert = gr.Checkbox(
+                                    label=tr("Insert Speaker Labels"), value=True
+                                )
+                            with gr.Row():
+                                stt_speaker_engine = gr.Dropdown(
+                                    choices=["built", "pyannote", "nemotron-3-diarization", "ali_CAM"],
+                                    value=str(_user_settings.get("speaker_type", "built")),
+                                    label=tr("Diarization Engine"),
+                                    interactive=True,
+                                )
+                                stt_nums_diariz = gr.Slider(
+                                    minimum=0,
+                                    maximum=10,
+                                    value=0,
+                                    step=1,
+                                    label=tr("Speakers (0 = Auto)"),
+                                )
+
+                        with gr.Row():
+                            stt_cuda_accel = gr.Checkbox(
+                                label=tr("Enable accelerator"),
+                                value=bool(_user_params.get("is_cuda", exists_hard())),
+                            )
+                            stt_device_choice = gr.Dropdown(
+                                choices=_device_choices,
+                                value=_default_device,
+                                label=tr("Compute Device"),
+                                interactive=True,
+                            )
+                        stt_channel_warning = gr.Markdown("", visible=False)
+                        stt_start_btn = gr.Button(
+                            tr("Start Transcription"), variant="primary", size="lg"
+                        )
+
+                    with gr.Column(scale=2):
+                        stt_log_output = gr.Textbox(
+                            label=tr("Execution Log"), lines=8, interactive=False
+                        )
+                        stt_plain_text = gr.Textbox(
+                            label=tr("Plain Text Transcript"),
+                            lines=10,
+                            interactive=True,
+                            **_copy_kw,
+                        )
+                        stt_sub_text = gr.Textbox(
+                            label=tr("Subtitles Output (SRT / VTT / ASS)"),
+                            lines=10,
+                            interactive=True,
+                            **_copy_kw,
+                        )
+                        stt_result_files = gr.File(
+                            label=tr("Output Files (Click to Download)"),
+                            interactive=False,
+                        )
+
+                def _stt_validate_recogn(choice, prev):
+                    idx = _recogn_index_from_display(choice)
+                    _rs = recognition.is_input_api(recogn_type=idx, return_str=True)
+                    if _rs is not True:
+                        msg = tr("Channel '{}' is currently unavailable and has been rolled back").format(choice)
+                        gr.Warning(msg)
+                        return prev, prev, gr.Markdown(f"⚠️ {msg}", visible=True), gr.update()
+                    if idx in recognition.ALLOW_CHANGE_MODEL:
+                        models = recognition.get_model_by_type(idx)
+                        disabled = False
+                    else:
+                        models = FASTER_MODEL_NAMES
+                        disabled = True
+                    if models:
+                        return (
+                            choice,
+                            choice,
+                            gr.Markdown("", visible=False),
+                            gr.update(choices=models, value=models[0], interactive=not disabled),
+                        )
+                    return choice, choice, gr.Markdown("", visible=False), gr.update(interactive=False)
+
+                stt_recogn_choice.change(
+                    fn=_stt_validate_recogn,
+                    inputs=[stt_recogn_choice, stt_prev_recogn],
+                    outputs=[stt_recogn_choice, stt_prev_recogn, stt_channel_warning, stt_model_choice],
+                )
+
+                _STT_BTN_RUNNING = gr.update(value=tr("Transcribing..."), interactive=False)
+                _STT_BTN_IDLE = gr.update(value=tr("Start Transcription"), interactive=True)
+
+                def run_stt_transcription(
+                    file_path,
+                    mic_path,
+                    recogn_display,
+                    model_name,
+                    lang_display,
+                    out_format,
+                    remove_noise_val,
+                    fix_punc_name,
+                    enable_diariz_val,
+                    spk_insert_val,
+                    speaker_engine_val,
+                    nums_diariz_val,
+                    cuda_val,
+                    device_val,
+                ):
+                    media_path = file_path or mic_path
+                    if not media_path:
+                        yield (
+                            tr("Please provide an audio/video file, mic recording, or URL first"),
+                            "",
+                            "",
+                            [],
+                            _STT_BTN_IDLE,
+                        )
+                        return
+
+                    if speaker_engine_val:
+                        _user_settings["speaker_type"] = str(speaker_engine_val)
+                        _save_settings(_user_settings)
+                    if device_val:
+                        _user_settings["device_name"] = device_val
+                        _save_settings(_user_settings)
+                        if device_val == "cpu":
+                            cuda_val = False
+                        elif str(device_val).startswith(("vulkan", "cuda")):
+                            cuda_val = True
+
+                    app_cfg.current_status = "ing"
+                    yield "", "", "", [], _STT_BTN_RUNNING
+
+                    log_lines = []
+
+                    def log(msg):
+                        log_lines.append(f"[{time.strftime('%H:%M:%S')}] {msg}")
+                        return "\n".join(log_lines)
+
+                    try:
+                        from dataclasses import asdict
+                        from videotrans.task.speech2text import SpeechToText
+                        from videotrans.task.taskcfg import TaskCfgSTT
+
+                        app_cfg.exit_soft = False
+                        app_cfg.exec_mode = "cli"
+
+                        recogn_idx = _recogn_index_from_display(recogn_display)
+                        detect_lang = _lang_code_from_display(lang_display) or "auto"
+                        fix_punc_val = PUNC_OPTIONS.get(fix_punc_name, 0)
+                        out_fmt = (out_format or "srt").strip().lower()
+                        # SpeechToText maps nums_diariz=0 -> auto, >0 -> max_speakers = nums_diariz + 1
+                        diariz_count = 0 if int(nums_diariz_val) < 2 else (int(nums_diariz_val) - 1)
+
+                        _file_obj = tools.format_video(Path(media_path).absolute().as_posix())
+                        _safe_stem = _file_obj["noextname"].replace(" ", "-").replace(".", "-")
+                        _target_dir = str((OUTPUT_ROOT / f"stt_{_safe_stem}").resolve())
+                        _cache_folder = f"{TEMP_DIR}/{_file_obj['uuid']}"
+                        app_cfg.rm_uuid(_file_obj["uuid"])
+                        _file_obj["target_dir"] = _target_dir
+                        Path(_cache_folder).mkdir(parents=True, exist_ok=True)
+                        Path(_target_dir).mkdir(parents=True, exist_ok=True)
+
+                        stt_params = {
+                            **asdict(_file_obj),
+                            "name": str(Path(media_path).absolute()),
+                            "cache_folder": _cache_folder,
+                            "target_dir": _target_dir,
+                            "is_cuda": bool(cuda_val),
+                            "detect_language": detect_lang,
+                            "source_language_code": detect_lang,
+                            "recogn_type": recogn_idx,
+                            "model_name": model_name,
+                            "remove_noise": bool(remove_noise_val),
+                            "enable_diariz": bool(enable_diariz_val),
+                            "nums_diariz": diariz_count,
+                            "rephrase": False,
+                            "fix_punc": fix_punc_val,
+                        }
+
+                        yield (
+                            log(tr("Source File: {}", Path(media_path).name)),
+                            "",
+                            "",
+                            [],
+                            _STT_BTN_RUNNING,
+                        )
+                        trk = SpeechToText(
+                            cfg=TaskCfgSTT(**stt_params),
+                            out_format=out_fmt,
+                            spk_insert=bool(spk_insert_val),
+                        )
+
+                        yield log(tr("STT Stage 1/3: Preparing 16kHz audio...")), "", "", [], _STT_BTN_RUNNING
+                        trk.prepare()
+
+                        yield log(tr("STT Stage 2/3: Running speech recognition...")), "", "", [], _STT_BTN_RUNNING
+                        trk.recogn()
+
+                        yield log(tr("STT Stage 3/3: Speaker diarization & export...")), "", "", [], _STT_BTN_RUNNING
+                        trk.diariz()
+                        trk.task_done()
+
+                        plain_lines = [
+                            (it.get("text") or "").strip()
+                            for it in (trk.source_srt_list or [])
+                            if (it.get("text") or "").strip()
+                        ]
+                        plain_text = "\n".join(plain_lines)
+
+                        out_sub_path = Path(trk.cfg.target_sub)
+                        sub_text = (
+                            out_sub_path.read_text(encoding="utf-8", errors="ignore")
+                            if out_sub_path.is_file()
+                            else plain_text
+                        )
+
+                        # Always also export a clean .txt transcript alongside srt/vtt/ass
+                        out_files = []
+                        if out_sub_path.is_file():
+                            out_files.append(str(out_sub_path))
+                        txt_extra = Path(_target_dir) / f"{_file_obj['noextname']}.txt"
+                        if plain_text and str(txt_extra) not in out_files:
+                            txt_extra.write_text(plain_text, encoding="utf-8")
+                            out_files.append(str(txt_extra))
+
+                        yield (
+                            log(f"✓ {tr('Transcription completed!')}\n{tr('Output Directory: {}', _target_dir)}"),
+                            plain_text,
+                            sub_text,
+                            out_files,
+                            _STT_BTN_IDLE,
+                        )
+                    except Exception as e:
+                        tb = traceback.format_exc()
+                        yield (
+                            log(tr("Execution error: {}\n\n{}", str(e), tb)),
+                            "",
+                            "",
+                            [],
+                            _STT_BTN_IDLE,
+                        )
+
+                stt_start_btn.click(
+                    fn=run_stt_transcription,
+                    inputs=[
+                        stt_file_input,
+                        stt_mic_input,
+                        stt_recogn_choice,
+                        stt_model_choice,
+                        stt_lang,
+                        stt_out_format,
+                        stt_remove_noise,
+                        stt_fix_punc,
+                        stt_enable_diariz,
+                        stt_spk_insert,
+                        stt_speaker_engine,
+                        stt_nums_diariz,
+                        stt_cuda_accel,
+                        stt_device_choice,
+                    ],
+                    outputs=[
+                        stt_log_output,
+                        stt_plain_text,
+                        stt_sub_text,
+                        stt_result_files,
+                        stt_start_btn,
+                    ],
+                )
+
+            # === Tab 3: 🎙️ Voice Library (MKtranslate-inspired) ===
             with gr.Tab(tr("Voice Library"), id="voice_library"):
                 gr.Markdown(tr("Voice Library Overview"))
                 _init_vrows, _init_vnames, _init_vpaths = _scan_voice_library()

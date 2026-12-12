@@ -608,5 +608,22 @@
     "Preview failed: {}": "Échec de l'aperçu : {}",
     "Kokoro local package not installed": "Le package local Kokoro n'est pas installé (`pip install kokoro`)",
     "Direct preview is available for Library voices, Edge-TTS, Kokoro Studio and gTTS": "L'aperçu direct fonctionne pour la Bibliothèque de Voix, Edge-TTS, Kokoro Studio et gTTS",
-    "Cross-lingual voice cloning hint": "🌍 **Clonage cross-lingue actif :** n'importe quelle voix de la bibliothèque (FR, EN ou ZH — ex. `f5-tts_nverguo.wav` ou `cosy.wav`) garde son timbre d'origine tout en parlant couramment dans la **Langue cible** choisie !"
+    "Cross-lingual voice cloning hint": "🌍 **Clonage cross-lingue actif :** n'importe quelle voix de la bibliothèque (FR, EN ou ZH — ex. `f5-tts_nverguo.wav` ou `cosy.wav`) garde son timbre d'origine tout en parlant couramment dans la **Langue cible** choisie !",
+    "Speech to Text": "📝 Speech to Text",
+    "STT Overview": "### 📝 Transcription Speech-to-Text (Audio / Vidéo / Micro / URL → SRT, TXT, VTT, ASS)\nTranscrivez n'importe quel fichier audio, vidéo, enregistrement micro ou lien YouTube/TikTok avec **Faster-Whisper**, **Qwen-ASR**, **FunASR** et **diarisation multi-locuteurs** optionnelle.",
+    "Upload Audio or Video File": "Importer un fichier Audio ou Vidéo (.mp4 / .mp3 / .wav / .m4a / .mkv)",
+    "Or Record / Drop Audio Clip": "Ou enregistrer au Microphone / déposer un audio",
+    "Audio Language": "Langue de l'audio (auto = Détection auto)",
+    "Output Subtitle Format": "Format de sortie",
+    "Insert Speaker Labels": "Insérer les étiquettes locuteurs ([spk0], [spk1]...)",
+    "Speakers (0 = Auto)": "Nombre de locuteurs (0 = Auto)",
+    "Start Transcription": "🚀 Lancer la transcription",
+    "Transcribing...": "⏳ Transcription en cours...",
+    "Please provide an audio/video file, mic recording, or URL first": "Veuillez d'abord importer un fichier, enregistrer au micro ou télécharger une URL",
+    "Plain Text Transcript": "Texte brut transcrit (prêt à copier)",
+    "Subtitles Output (SRT / VTT / ASS)": "Sous-titres horodatés (SRT / VTT / ASS)",
+    "STT Stage 1/3: Preparing 16kHz audio...": "Étape 1/3 : Préparation de l'audio 16 kHz...",
+    "STT Stage 2/3: Running speech recognition...": "Étape 2/3 : Reconnaissance vocale en cours...",
+    "STT Stage 3/3: Speaker diarization & export...": "Étape 3/3 : Diarisation et export des fichiers...",
+    "Transcription completed!": "Transcription terminée !"
 }

@@ -610,5 +610,22 @@
     "Preview failed: {}": "试听生成失败：{}",
     "Kokoro local package not installed": "未安装本地 Kokoro 包（`pip install kokoro`）",
     "Direct preview is available for Library voices, Edge-TTS, Kokoro Studio and gTTS": "直接试听支持音色库文件、Edge-TTS、Kokoro 本地版和 gTTS",
-    "Cross-lingual voice cloning hint": "🌍 **跨语种声音克隆已启用：** 音色库中的任意参考音色（中/英/法，如 `f5-tts_nverguo.wav` 或 `cosy.wav`）都可保留原音色并用所选**目标语言**流利配音！"
+    "Cross-lingual voice cloning hint": "🌍 **跨语种声音克隆已启用：** 音色库中的任意参考音色（中/英/法，如 `f5-tts_nverguo.wav` 或 `cosy.wav`）都可保留原音色并用所选**目标语言**流利配音！",
+    "Speech to Text": "📝 语音转文字 (STT)",
+    "STT Overview": "### 📝 语音转文字（音视频 / 麦克风 / 链接 → SRT, TXT, VTT, ASS）\n使用 **Faster-Whisper**、**Qwen-ASR**、**FunASR** 与可选**多说话人分离**，快速将音频、视频或 YouTube/TikTok 链接转为字幕和纯文本。",
+    "Upload Audio or Video File": "上传音频或视频文件（.mp4 / .mp3 / .wav / .m4a / .mkv）",
+    "Or Record / Drop Audio Clip": "或使用麦克风录音 / 拖入音频",
+    "Audio Language": "音频语言（auto = 自动检测）",
+    "Output Subtitle Format": "输出格式",
+    "Insert Speaker Labels": "插入说话人标签（[spk0], [spk1]...）",
+    "Speakers (0 = Auto)": "说话人数量（0 = 自动）",
+    "Start Transcription": "🚀 开始转录",
+    "Transcribing...": "⏳ 正在转录...",
+    "Please provide an audio/video file, mic recording, or URL first": "请先上传音视频文件、录制音频或下载视频链接",
+    "Plain Text Transcript": "纯文本转录结果（可直接复制）",
+    "Subtitles Output (SRT / VTT / ASS)": "带时间戳字幕（SRT / VTT / ASS）",
+    "STT Stage 1/3: Preparing 16kHz audio...": "阶段 1/3：准备 16kHz 音频...",
+    "STT Stage 2/3: Running speech recognition...": "阶段 2/3：正在执行语音识别...",
+    "STT Stage 3/3: Speaker diarization & export...": "阶段 3/3：说话人分离与导出...",
+    "Transcription completed!": "转录完成！"
 }

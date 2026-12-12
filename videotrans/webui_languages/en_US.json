@@ -607,6 +607,23 @@
     "Preview failed: {}": "Preview failed: {}",
     "Kokoro local package not installed": "Kokoro local package is not installed (`pip install kokoro`)",
     "Direct preview is available for Library voices, Edge-TTS, Kokoro Studio and gTTS": "Direct preview supports Voice Library files, Edge-TTS, Kokoro Studio, and gTTS",
-    "Cross-lingual voice cloning hint": "🌍 **Cross-lingual cloning active:** Any voice from the library (FR, EN, or ZH — e.g. `f5-tts_nverguo.wav` or `cosy.wav`) will keep its original timbre while speaking fluently in your selected **Target Language**!"
+    "Cross-lingual voice cloning hint": "🌍 **Cross-lingual cloning active:** Any voice from the library (FR, EN, or ZH — e.g. `f5-tts_nverguo.wav` or `cosy.wav`) will keep its original timbre while speaking fluently in your selected **Target Language**!",
+    "Speech to Text": "📝 Speech to Text",
+    "STT Overview": "### 📝 Speech-to-Text Transcription (Audio / Video / Mic / URL → SRT, TXT, VTT, ASS)\nTranscribe any audio, video, microphone recording, or YouTube/TikTok link with **Faster-Whisper**, **Qwen-ASR**, **FunASR**, and optional **Speaker Diarization**.",
+    "Upload Audio or Video File": "Upload Audio or Video File (.mp4 / .mp3 / .wav / .m4a / .mkv)",
+    "Or Record / Drop Audio Clip": "Or Record with Microphone / Drop Audio",
+    "Audio Language": "Audio Language (auto = Auto-detect)",
+    "Output Subtitle Format": "Output Format",
+    "Insert Speaker Labels": "Insert Speaker Labels ([spk0], [spk1]...)",
+    "Speakers (0 = Auto)": "Speakers (0 = Auto)",
+    "Start Transcription": "🚀 Start Transcription",
+    "Transcribing...": "⏳ Transcribing...",
+    "Please provide an audio/video file, mic recording, or URL first": "Please upload a file, record audio, or download a URL first",
+    "Plain Text Transcript": "Plain Text Transcript (Copy-ready)",
+    "Subtitles Output (SRT / VTT / ASS)": "Timestamped Subtitles (SRT / VTT / ASS)",
+    "STT Stage 1/3: Preparing 16kHz audio...": "Stage 1/3: Preparing 16kHz audio...",
+    "STT Stage 2/3: Running speech recognition...": "Stage 2/3: Running speech recognition...",
+    "STT Stage 3/3: Speaker diarization & export...": "Stage 3/3: Speaker diarization & export...",
+    "Transcription completed!": "Transcription completed!"
 }
 

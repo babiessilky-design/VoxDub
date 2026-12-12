@@ -2594,7 +2594,7 @@ if __name__ == "__main__":
             u, p = args.auth.split(":", 1)
             auth_tuple = (u.strip(), p.strip())
 
-        print("Checking hardware availability...")
+        print("Checking hardware availability...", flush=True)
         check_hardware_availability()
 
         theme_obj = gr.themes.Soft(
@@ -2628,7 +2628,17 @@ if __name__ == "__main__":
             launch_kwargs["theme"] = theme_obj
             launch_kwargs["css"] = VOXDUB_CSS
 
-        print(f"Launching VoxDub Studio on http://{args.host}:{args.port} (share={share_enabled}, output={OUTPUT_ROOT})")
+        if in_colab:
+            print(
+                f"Launching VoxDub Studio (Colab mode, port={args.port}, share={share_enabled}, output={OUTPUT_ROOT})",
+                flush=True,
+            )
+            print("Waiting for public tunnel URL (do NOT open 0.0.0.0)...", flush=True)
+        else:
+            print(
+                f"Launching VoxDub Studio on http://{args.host}:{args.port} (share={share_enabled}, output={OUTPUT_ROOT})",
+                flush=True,
+            )
         app.launch(**launch_kwargs)
     except Exception as e:
         traceback.print_exc()

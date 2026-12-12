@@ -599,6 +599,14 @@
     "Voice deleted: {}": "Voice deleted: {}",
     "Built-in voices cannot be deleted": "Built-in default voices are protected and cannot be deleted",
     "Please upload or record an audio sample first": "Please upload or record an audio sample first",
-    "Voice selected for dubbing: {}": "Voice selected for dubbing: {}"
+    "Voice selected for dubbing: {}": "Voice selected for dubbing: {}",
+    "Preview Voice": "🔊 Preview",
+    "Select a specific voice to preview": "Select a specific voice first to preview",
+    "Playing reference voice: {}": "Playing reference voice: {}",
+    "Voice preview ready: {}": "Voice preview ready: {}",
+    "Preview failed: {}": "Preview failed: {}",
+    "Kokoro local package not installed": "Kokoro local package is not installed (`pip install kokoro`)",
+    "Direct preview is available for Library voices, Edge-TTS, Kokoro Studio and gTTS": "Direct preview supports Voice Library files, Edge-TTS, Kokoro Studio, and gTTS",
+    "Cross-lingual voice cloning hint": "🌍 **Cross-lingual cloning active:** Any voice from the library (FR, EN, or ZH — e.g. `f5-tts_nverguo.wav` or `cosy.wav`) will keep its original timbre while speaking fluently in your selected **Target Language**!"
 }
 

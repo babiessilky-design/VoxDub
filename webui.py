@@ -1372,6 +1372,135 @@ def _delete_voice_from_library(wav_name: str):
     return f"⚠️ {wav_name}"
 
 
+_CROSS_LINGUAL_TTS_IDS = frozenset({
+    tts.OMNIVOICE_TTS,
+    tts.FISHTTS,
+    tts.CHATTERBOX_TTS,
+    tts.F5_TTS,
+    tts.MOSS_TTS,
+    tts.QWEN3LOCAL_TTS,
+    tts.COSYVOICE_TTS,
+    tts.INDEX_TTS,
+})
+
+_PREVIEW_SENTENCES = {
+    "fr": "Bonjour ! Voici un aperçu de cette voix pour le doublage automatique avec VoxDub Studio.",
+    "en": "Hello! This is a voice preview for automatic AI dubbing with VoxDub Studio.",
+    "es": "¡Hola! Esta es una vista previa de esta voz para el doblaje automático con VoxDub Studio.",
+    "de": "Hallo! Dies ist eine Stimmvorschau für die automatische Synchronisation mit VoxDub Studio.",
+    "it": "Ciao! Questa è un'anteprima vocale per il doppiaggio automatico con VoxDub Studio.",
+    "pt": "Olá! Esta é uma prévia de voz para dublagem automática com o VoxDub Studio.",
+    "zh": "你好！这是 VoxDub Studio 自动视频配音的音色试听示例。",
+    "ja": "こんにちは！これは VoxDub Studio の自動吹き替え用の音声プレビューです。",
+    "ko": "안녕하세요! VoxDub Studio 자동 더빙용 음성 미리듣기입니다.",
+    "ar": "مرحبا! هذه معاينة صوتية للدبلجة التلقائية باستخدام VoxDub Studio.",
+    "ru": "Привет! Это образец голоса для автоматического дубляжа в VoxDub Studio.",
+    "hi": "नमस्ते! यह VoxDub Studio के साथ स्वचालित डबिंग के लिए आवाज़ का पूर्वावलोकन है।",
+}
+
+
+def _cross_lingual_hint_md(tts_idx: int):
+    import gradio as gr
+    if tts_idx in _CROSS_LINGUAL_TTS_IDS:
+        return gr.Markdown(tr("Cross-lingual voice cloning hint"), visible=True)
+    return gr.Markdown("", visible=False)
+
+
+def _instant_role_preview(role_name: str):
+    """Instantly return local WAV path when a library voice is selected."""
+    from videotrans.util.help_role import resolve_voice_library_wav
+    return resolve_voice_library_wav(role_name)
+
+
+def _synthesize_or_load_voice_preview(tts_display: str, role_name: str, target_display: str):
+    """Play reference WAV immediately for clone voices, or synthesize a quick sample for Edge-TTS / Kokoro / gTTS."""
+    from videotrans.util.help_role import resolve_voice_library_wav
+
+    if not role_name or role_name in ("No", "clone", "default"):
+        return None, f"⚠️ {tr('Select a specific voice to preview')}"
+
+    # 1. Library reference WAV -> instant playback
+    ref_wav = resolve_voice_library_wav(role_name)
+    if ref_wav and Path(ref_wav).is_file():
+        return ref_wav, f"🎧 {tr('Playing reference voice: {}', role_name)}"
+
+    tts_idx = _tts_index_from_display(tts_display)
+    lang_code = _lang_code_from_display(target_display)
+    lang2 = (lang_code or "en").lower().split("-")[0]
+    if lang2 == "-":
+        lang2 = "en"
+    sample_text = _PREVIEW_SENTENCES.get(lang2, _PREVIEW_SENTENCES["en"])
+    prev_dir = Path(TEMP_DIR) / "voice_previews"
+    prev_dir.mkdir(parents=True, exist_ok=True)
+    safe_tag = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"{tts_idx}_{role_name}_{lang2}")
+
+    # 2. Edge-TTS live preview
+    if tts_idx == tts.EDGE_TTS:
+        out_mp3 = prev_dir / f"{safe_tag}.mp3"
+        try:
+            import edge_tts
+
+            async def _gen():
+                comm = edge_tts.Communicate(sample_text, role_name)
+                await comm.save(str(out_mp3))
+
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
+            if loop and loop.is_running():
+                import concurrent.futures
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                    ex.submit(lambda: asyncio.run(_gen())).result(timeout=30)
+            else:
+                asyncio.run(_gen())
+            if out_mp3.is_file() and out_mp3.stat().st_size > 200:
+                return str(out_mp3), f"🔊 {tr('Voice preview ready: {}', role_name)}"
+        except Exception as exc:
+            return None, f"❌ {tr('Preview failed: {}', str(exc))}"
+
+    # 3. Kokoro Studio local live preview
+    if tts_idx == tts.KOKORO_TTS:
+        out_wav = prev_dir / f"{safe_tag}.wav"
+        try:
+            import numpy as np
+            import soundfile as sf
+            from videotrans.tts._kokoro import (
+                _get_kokoro_pipeline,
+                _kokoro_local_available,
+                _resolve_kokoro_lang_code,
+            )
+
+            if not _kokoro_local_available():
+                return None, f"⚠️ {tr('Kokoro local package not installed')}"
+            k_lang = _resolve_kokoro_lang_code(role_name, lang2)
+            pipeline = _get_kokoro_pipeline(k_lang)
+            parts = []
+            for _gs, _ps, audio in pipeline(sample_text, voice=role_name, speed=1.0):
+                if audio is not None and len(audio) > 0:
+                    arr = audio.detach().cpu().numpy() if hasattr(audio, "detach") else np.asarray(audio)
+                    parts.append(arr.astype(np.float32))
+            if parts:
+                sf.write(str(out_wav), np.concatenate(parts, axis=0), 24000, format="WAV")
+                return str(out_wav), f"🔊 {tr('Voice preview ready: {}', role_name)}"
+        except Exception as exc:
+            return None, f"❌ {tr('Preview failed: {}', str(exc))}"
+
+    # 4. gTTS live preview
+    if tts_idx == tts.G_TTS:
+        out_mp3 = prev_dir / f"{safe_tag}.mp3"
+        try:
+            from gtts import gTTS
+
+            gTTS(text=sample_text, lang=lang2).save(str(out_mp3))
+            if out_mp3.is_file():
+                return str(out_mp3), f"🔊 {tr('Voice preview ready: {}', role_name)}"
+        except Exception as exc:
+            return None, f"❌ {tr('Preview failed: {}', str(exc))}"
+
+    return None, f"ℹ️ {tr('Direct preview is available for Library voices, Edge-TTS, Kokoro Studio and gTTS')}"
+
+
 def build_ui(theme=None, css=None):
     import gradio as gr
 
@@ -1546,12 +1675,27 @@ def build_ui(theme=None, css=None):
                             if _saved_role in _init_roles
                             else _init_roles[0]
                         )
-                        voice_role = gr.Dropdown(
-                            choices=_init_roles,
-                            value=_init_role_val,
-                            label=tr("Voice Role"),
-                            interactive=True,
+                        with gr.Row():
+                            voice_role = gr.Dropdown(
+                                choices=_init_roles,
+                                value=_init_role_val,
+                                label=tr("Voice Role"),
+                                interactive=True,
+                                scale=4,
+                            )
+                            voice_preview_btn = gr.Button(
+                                tr("Preview Voice"),
+                                variant="secondary",
+                                size="sm",
+                                scale=1,
+                            )
+                        voice_preview_audio = gr.Audio(
+                            value=_instant_role_preview(_init_role_val),
+                            label=tr("Voice Audio Preview"),
+                            interactive=False,
                         )
+                        voice_preview_status = gr.Markdown("", visible=False)
+                        cross_lingual_hint = _cross_lingual_hint_md(_init_tts_idx)
 
                         with gr.Row():
                             voice_autorate = gr.Checkbox(
@@ -1761,11 +1905,14 @@ def build_ui(theme=None, css=None):
                             roles = ["No"]
                     except Exception:
                         roles = ["No"]
+                    first_role = roles[0] if roles else "No"
                     return (
                         choice,
                         choice,
-                        gr.update(choices=roles, value=roles[0] if roles else "No"),
+                        gr.update(choices=roles, value=first_role),
                         warning_md,
+                        _instant_role_preview(first_role),
+                        _cross_lingual_hint_md(tts_idx),
                     )
 
                 recogn_choice.change(
@@ -1781,7 +1928,26 @@ def build_ui(theme=None, css=None):
                 tts_choice.change(
                     fn=tts_change_handler,
                     inputs=[tts_choice, prev_tts, target_lang],
-                    outputs=[tts_choice, prev_tts, voice_role, channel_warning],
+                    outputs=[
+                        tts_choice,
+                        prev_tts,
+                        voice_role,
+                        channel_warning,
+                        voice_preview_audio,
+                        cross_lingual_hint,
+                    ],
+                )
+                voice_role.change(
+                    fn=_instant_role_preview,
+                    inputs=[voice_role],
+                    outputs=[voice_preview_audio],
+                )
+                voice_preview_btn.click(
+                    fn=lambda t_disp, r_name, tgt: (
+                        lambda aud, msg: (aud, gr.Markdown(msg, visible=bool(msg)))
+                    )(*_synthesize_or_load_voice_preview(t_disp, r_name, tgt)),
+                    inputs=[tts_choice, voice_role, target_lang],
+                    outputs=[voice_preview_audio, voice_preview_status],
                 )
 
                 # Quick Dubbing & TTS Engine Presets (MKtranslate-inspired)
@@ -1865,6 +2031,8 @@ def build_ui(theme=None, css=None):
                         chosen_tts,
                         chosen_tts,
                         gr.update(choices=roles, value=role_val),
+                        _instant_role_preview(role_val),
+                        _cross_lingual_hint_md(tts_idx),
                         v_auto,
                         sep,
                         bgm,
@@ -1879,6 +2047,8 @@ def build_ui(theme=None, css=None):
                     tts_choice,
                     prev_tts,
                     voice_role,
+                    voice_preview_audio,
+                    cross_lingual_hint,
                     voice_autorate,
                     is_separate,
                     embed_bgm,
@@ -2308,20 +2478,17 @@ def build_ui(theme=None, css=None):
 
                 def _vlib_use_in_dubbing(selected_name, cur_tts_display, cur_target_display):
                     if not selected_name:
-                        return cur_tts_display, cur_tts_display, gr.update(), gr.Markdown("", visible=False)
-                    clone_tts_ids = {
-                        tts.OMNIVOICE_TTS,
-                        tts.CHATTERBOX_TTS,
-                        tts.F5_TTS,
-                        tts.MOSS_TTS,
-                        tts.CONFUCIUS_TTS,
-                        tts.COSYVOICE_TTS,
-                        tts.FISHTTS,
-                        tts.INDEX_TTS,
-                    }
+                        return (
+                            cur_tts_display,
+                            cur_tts_display,
+                            gr.update(),
+                            None,
+                            gr.update(),
+                            gr.Markdown("", visible=False),
+                        )
                     cur_idx = _tts_index_from_display(cur_tts_display)
                     chosen_tts = cur_tts_display
-                    if cur_idx not in clone_tts_ids:
+                    if cur_idx not in _CROSS_LINGUAL_TTS_IDS:
                         chosen_tts = _tts_name_by_id(tts.OMNIVOICE_TTS)
                     new_idx = _tts_index_from_display(chosen_tts)
                     lang_code = _lang_code_from_display(cur_target_display)
@@ -2332,6 +2499,8 @@ def build_ui(theme=None, css=None):
                         chosen_tts,
                         chosen_tts,
                         gr.update(choices=roles, value=selected_name),
+                        _instant_role_preview(selected_name),
+                        _cross_lingual_hint_md(new_idx),
                         gr.Markdown(f"✅ {tr('Voice selected for dubbing: {}', selected_name)} ({chosen_tts})", visible=True),
                     )
 
@@ -2358,7 +2527,14 @@ def build_ui(theme=None, css=None):
                 vlib_use_btn.click(
                     fn=_vlib_use_in_dubbing,
                     inputs=[vlib_selector, tts_choice, target_lang],
-                    outputs=[tts_choice, prev_tts, voice_role, vlib_status],
+                    outputs=[
+                        tts_choice,
+                        prev_tts,
+                        voice_role,
+                        voice_preview_audio,
+                        cross_lingual_hint,
+                        vlib_status,
+                    ],
                 )
 
             # === Tab 3: 渠道设置 ===

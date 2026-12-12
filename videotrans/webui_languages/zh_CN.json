@@ -602,5 +602,13 @@
     "Voice deleted: {}": "已删除音色：{}",
     "Built-in voices cannot be deleted": "内置默认音色受保护，无法删除",
     "Please upload or record an audio sample first": "请先上传或录制一段参考音频",
-    "Voice selected for dubbing: {}": "已选择配音音色：{}"
+    "Voice selected for dubbing: {}": "已选择配音音色：{}",
+    "Preview Voice": "🔊 试听",
+    "Select a specific voice to preview": "请先选择一个具体的音色进行试听",
+    "Playing reference voice: {}": "正在播放参考音色：{}",
+    "Voice preview ready: {}": "音色试听已生成：{}",
+    "Preview failed: {}": "试听生成失败：{}",
+    "Kokoro local package not installed": "未安装本地 Kokoro 包（`pip install kokoro`）",
+    "Direct preview is available for Library voices, Edge-TTS, Kokoro Studio and gTTS": "直接试听支持音色库文件、Edge-TTS、Kokoro 本地版和 gTTS",
+    "Cross-lingual voice cloning hint": "🌍 **跨语种声音克隆已启用：** 音色库中的任意参考音色（中/英/法，如 `f5-tts_nverguo.wav` 或 `cosy.wav`）都可保留原音色并用所选**目标语言**流利配音！"
 }

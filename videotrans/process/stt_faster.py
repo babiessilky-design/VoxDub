@@ -40,42 +40,46 @@ def faster_whisper(
     raws = []
     if detect_language == 'fil':
         detect_language = 'tl'
-    device=kw.get("device_name")
+    device = kw.get("device_name") or ("cuda" if kw.get("is_cuda") else "cpu")
+
+    # Auto-pick fast/low-memory precision when compute_type is 'default' or 'auto'
+    if not compute_type or compute_type in ("default", "auto"):
+        compute_type = "float16" if str(device).startswith("cuda") else "int8"
 
     def _create_model(_compute_type):
         logger.debug(f'[faster_whisper] 加载模型{model_name}: running on {device},{_compute_type=}')
         try:
-
             return WhisperModel(
                 local_dir,
                 device=device,
                 compute_type=_compute_type
-            )            
+            )
         except Exception as e:
             if 'Unable to open file' in str(e) or _compute_type == 'float32':
                 raise
-            # 对数据类型问题引发的错误重试
-            # cuda下先尝试使用 float16
-            if device.startswith('cuda') and _compute_type != 'float16':
-                logger.warning(f'faster-whisper CUDA下 加载模型失败，更改为 [float16] 类型后重试{e}')
-                return _create_model('float16')
-
-
-            # 如果cpu并且非 int8,先尝试 int8
-            if device.startswith('cpu') and _compute_type != 'int8':
-                logger.warning(f'faster-whisper CPU下 加载模型失败，更改为 [int8] 类型后重试{e}')
+            # CUDA fallback chain: float16 -> int8_float16 -> int8 -> float32
+            if str(device).startswith('cuda'):
+                if _compute_type == 'float16':
+                    logger.warning(f'faster-whisper CUDA float16 failed, retrying with [int8_float16]: {e}')
+                    return _create_model('int8_float16')
+                if _compute_type != 'int8':
+                    logger.warning(f'faster-whisper CUDA failed, retrying with [int8]: {e}')
+                    return _create_model('int8')
+            # CPU fallback: int8 -> float32
+            if str(device).startswith('cpu') and _compute_type != 'int8':
+                logger.warning(f'faster-whisper CPU failed, retrying with [int8]: {e}')
                 return _create_model('int8')
-            # 保底 float32
             if _compute_type != 'float32':
-                logger.warning(f'faster-whisper  加载模型失败，更改为 [float32] 类型后重试')
+                logger.warning(f'faster-whisper failed, retrying with [float32]: {e}')
                 return _create_model('float32')
             raise
 
     try:
         # 1. 加载基础模型
-        _write_log(logs_file, json.dumps({"type": "logs", "text": f'Loading {model_name}'}))
-        logger.debug(f'开始加载 faster-whisper模型{model_name},数据类型:{compute_type}')
+        _write_log(logs_file, json.dumps({"type": "logs", "text": f'Loading {model_name} on {device} ({compute_type})...'}))
+        logger.debug(f'开始加载 faster-whisper模型{model_name}, device={device}, compute_type={compute_type}')
         model = _create_model(compute_type)
+        _write_log(logs_file, json.dumps({"type": "logs", "text": f'Model {model_name} loaded on {device} ({compute_type})'}))
     except Exception as e:
         error = traceback.format_exc()
         logger.error(f'[faster_whisper]语音转录加载模型失败:{local_dir=}\n{error}')

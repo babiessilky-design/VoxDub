@@ -98,16 +98,18 @@ def check_hardware_availability():
             pass
 
         try:
-            # 再判断是否torch中可用
-            if app_cfg.NVIDIA_COUNT>0 and torch.cuda.is_available():
-                app_cfg.NVIDIA_CUDA_NUMS= torch.cuda.device_count()
+            # Check PyTorch CUDA directly (do not gate on pynvml, which can fail on Colab/containers)
+            if torch.cuda.is_available():
+                app_cfg.NVIDIA_CUDA_NUMS = torch.cuda.device_count()
+                if app_cfg.NVIDIA_COUNT < app_cfg.NVIDIA_CUDA_NUMS:
+                    app_cfg.NVIDIA_COUNT = app_cfg.NVIDIA_CUDA_NUMS
                 for i in range(app_cfg.NVIDIA_CUDA_NUMS):
                     try:
-                        _info=torch.cuda.get_device_properties(i)
-                        _name=f'{_info.name}:cuda{i}({_info.total_memory/1024/1024/1024:.2f}G)'
-                        devices[_name]=f'cuda:{i}'
+                        _info = torch.cuda.get_device_properties(i)
+                        _name = f'{_info.name}:cuda{i}({_info.total_memory/1024/1024/1024:.2f}G)'
+                        devices[_name] = f'cuda:{i}'
                     except Exception:
-                        devices[f'cuda:{i}']=f'cuda:{i}'
+                        devices[f'cuda:{i}'] = f'cuda:{i}'
         except Exception:
             pass
         logger.debug(f'检测到 NVIDIA卡 {app_cfg.NVIDIA_COUNT}张， CUDA核: {app_cfg.NVIDIA_CUDA_NUMS}')
@@ -131,6 +133,16 @@ def whisper_device(device:str=None,is_cuda:bool=False,allow_mps=False):
 
     if app_cfg.NVIDIA_CUDA_NUMS>0:
         return f'cuda:{idx}' if 0<idx<app_cfg.NVIDIA_CUDA_NUMS else 'cuda'
+
+    try:
+        import torch
+        if torch.cuda.is_available():
+            cnt = torch.cuda.device_count()
+            app_cfg.NVIDIA_CUDA_NUMS = cnt
+            app_cfg.NVIDIA_COUNT = max(app_cfg.NVIDIA_COUNT, cnt)
+            return f'cuda:{idx}' if 0 < idx < cnt else 'cuda'
+    except Exception:
+        pass
 
     if allow_mps and app_cfg.MPS_NUMS>0:
         return "mps"

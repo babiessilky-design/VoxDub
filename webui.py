@@ -1863,15 +1863,18 @@ def build_ui(theme=None, css=None):
                         _device_choices = _build_device_choices()
                         _saved_device = str(_user_settings.get("device_name", "auto"))
                         _device_values = [v for _, v in _device_choices]
-                        _default_device = (
-                            _saved_device
-                            if _saved_device in _device_values
-                            else _device_values[0]
-                        )
+                        _cuda_devices = [v for v in _device_values if str(v).startswith("cuda")]
+                        if _saved_device in _device_values and not (_saved_device == "auto" and _cuda_devices):
+                            _default_device = _saved_device
+                        elif _cuda_devices:
+                            _default_device = _cuda_devices[0]
+                        else:
+                            _default_device = _device_values[0]
+                        _has_gpu = bool(_cuda_devices) or bool(exists_hard())
                         with gr.Row():
                             cuda_accel = gr.Checkbox(
                                 label=tr("Enable accelerator"),
-                                value=bool(_user_params.get("is_cuda", exists_hard())),
+                                value=bool(_user_params.get("is_cuda", True)) if _has_gpu else False,
                             )
                             device_choice = gr.Dropdown(
                                 choices=_device_choices,
@@ -2560,7 +2563,7 @@ def build_ui(theme=None, css=None):
                         with gr.Row():
                             stt_cuda_accel = gr.Checkbox(
                                 label=tr("Enable accelerator"),
-                                value=bool(_user_params.get("is_cuda", exists_hard())),
+                                value=bool(_user_params.get("is_cuda", True)) if _has_gpu else False,
                             )
                             stt_device_choice = gr.Dropdown(
                                 choices=_device_choices,
@@ -2714,7 +2717,7 @@ def build_ui(theme=None, css=None):
                         }
 
                         yield (
-                            log(tr("Source File: {}", Path(media_path).name)),
+                            log(f"{tr('Source File: {}', Path(media_path).name)} | GPU={bool(cuda_val)} ({device_val}) | Model={model_name}"),
                             "",
                             "",
                             [],

@@ -29,8 +29,9 @@
 | ☁️ **1-Click Google Colab** | Isolated Python 3.10 setup via `uv`, auto-fixes Colab CUDA/cuDNN driver mismatches (`T4 / L4 / A100`), zero dependency hell. |
 | 🌐 **Dual Public Tunnels** | Instant **`*.gradio.live`** share link **or** blazing-fast **Cloudflare Quick Tunnel (`*.trycloudflare.com`)** fallback. |
 | 🔗 **Direct Video URL Import** | Paste a **YouTube, TikTok, X**, or direct video URL right inside the WebUI (`yt-dlp` built in) — no slow browser uploads needed. |
-| ⚡ **4 One-Click Dubbing Presets** | Switch instantly between **Fast Free Dubbing**, **Cinema (Keep BGM)**, **Voice Cloning (F5-TTS)**, and **Subtitles Only**. |
-| 🎙️ **Browser Voice Cloning Upload** | Upload any `.wav / .mp3 / .m4a` voice sample directly in the WebUI — auto-converted to 24 kHz mono WAV for F5-TTS / ChatterBox. |
+| ⚡ **6 One-Click Engine Presets** | Switch instantly between **Edge-TTS (Fast Free)**, **OmniVoice Clone**, **ChatterBox Multilingual**, **Kokoro Studio (Local)**, **F5-TTS Clone**, and **Cinema (Keep BGM)**. |
+| 🎙️ **Interactive Voice Library** | **9 built-in FR / EN / ZH voices** + browser audio preview, file upload or microphone recording (auto-converted to 24 kHz mono WAV), and automatic scanning of `f5-tts/` & `voice_library/`. |
+| 👥 **Multi-Speaker Diarization** | Toggle speaker diarization (`built`, `pyannote`, `nemotron-3-diarization`) directly in the WebUI + built-in `YOUR_HF_TOKEN` Colab field. |
 | 💾 **Google Drive Sync & Cache** | Auto-save dubbed MP4s & SRTs to Drive and cache Whisper/TTS models across Colab sessions for 5× faster startups. |
 | 🌍 **Multilingual Studio UI** | Native **English**, **French (`--lang fr`)**, and **Chinese (`--lang zh`)** interface. |
 
@@ -59,7 +60,7 @@ Click the button below to launch **VoxDub Studio** on a free Google Colab GPU:
 | :--- | :--- | :--- |
 | **Speech Recognition (ASR)** | **Faster-Whisper** (`large-v3-turbo`), OpenAI Whisper, Qwen-ASR, FunASR, HuggingFace ASR | OpenAI, Deepgram, ElevenLabs, Gemini, Google STT, Bailian |
 | **Subtitle Translation** | **Google Translate**, Microsoft Translate, **M2M100** (offline), Local LLM / Ollama | DeepSeek, ChatGPT, Claude, Gemini, DeepL, OpenRouter |
-| **AI Dubbing & Voice Cloning** | **Edge-TTS** (free neural voices), **F5-TTS**, **ChatterBox**, **OmniVoice**, Qwen3-TTS, MOSS-TTS, Piper, gTTS | ElevenLabs, OpenAI TTS, Azure, FishAudio, MiniMax |
+| **AI Dubbing & Voice Cloning** | **OmniVoice** (ultra-stable clone), **ChatterBox Multilingual**, **Kokoro Studio** (native local neural TTS), **F5-TTS**, **Edge-TTS**, Qwen3-TTS, MOSS-TTS, Piper, gTTS | ElevenLabs, OpenAI TTS, Gemini TTS, Azure, FishAudio, MiniMax |
 | **Audio & Video Polish** | **UVR / Roformer Vocal & BGM Separation**, Noise Reduction, Auto Audio/Video Sync, Custom ASS Hard/Soft Subtitles | — |
 
 ---

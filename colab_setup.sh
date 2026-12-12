@@ -19,6 +19,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
   ffmpeg \
+  espeak-ng \
   rubberband-cli \
   libsndfile1 \
   libsndfile1-dev \
@@ -43,7 +44,7 @@ uv python install 3.10
 # 3. Sync isolated Python 3.10 virtual environment
 echo "[3/4] Installing VoxDub Python dependencies (this takes ~2-4 min on first run)..."
 uv sync --python 3.10 --no-dev
-uv pip install --python .venv/bin/python yt-dlp nvidia-cublas-cu12 nvidia-cudnn-cu12
+uv pip install --python .venv/bin/python yt-dlp "kokoro>=0.9.4" soundfile nvidia-cublas-cu12 nvidia-cudnn-cu12
 
 # 4. Smart CUDA verification for Colab T4 / L4 / A100 drivers
 echo "[4/4] Verifying GPU / CUDA acceleration..."

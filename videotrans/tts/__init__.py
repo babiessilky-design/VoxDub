@@ -80,6 +80,11 @@ def is_input_api(tts_type: int = None, return_str=False):
     if not _cls:
         return True
 
+    if tts_type == KOKORO_TTS:
+        import importlib.util
+        if importlib.util.find_spec("kokoro") is not None:
+            return True
+
     if _cls.key_name and not params.get(_cls.key_name):
         if return_str:
             return "Please configure the SK or API information of the channel first."

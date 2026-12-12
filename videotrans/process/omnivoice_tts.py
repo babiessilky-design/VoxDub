@@ -57,11 +57,13 @@ def omnivoice_fun(
                 wavfile,ref_text=None,None
                 if role == 'clone':
                     wavfile = it.get('ref_wav')
-                    ref_text = it.get('ref_text')
+                    ref_text = (it.get('ref_text') or '').strip() or None
                 elif role !='default':
-                    # 使用 f5-tts文件夹内音频
-                    wavfile = f'{ROOT_DIR}/f5-tts/{role}'
-                    ref_text = roledict.get(role, {}).get('ref_text') if roledict else None
+                    # Resolve from f5-tts/ or voice_library/
+                    from videotrans.util.help_role import resolve_voice_library_wav
+                    wavfile = resolve_voice_library_wav(role) or f'{ROOT_DIR}/f5-tts/{role}'
+                    raw_ref = roledict.get(role, {}).get('ref_text') if roledict and isinstance(roledict.get(role), dict) else None
+                    ref_text = (raw_ref or '').strip() or None
 
                 if wavfile and not Path(wavfile).exists():
                     # 仍然不存在，无参考音频不可用

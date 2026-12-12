@@ -297,8 +297,9 @@ class BaseTTS(BaseCon):
         elif role !='No' and role in self.roledict:
             if not isinstance(self.roledict[role],dict):
                 return ref_wav,ref_text
-            ref_text = self.roledict[role]['ref_text']
-            ref_wav = ROOT_DIR + f"/f5-tts/{role}"
+            ref_text = self.roledict[role].get('ref_text', '')
+            from videotrans.util.help_role import resolve_voice_library_wav
+            ref_wav = resolve_voice_library_wav(role) or (ROOT_DIR + f"/f5-tts/{role}")
             if not ref_wav or not Path(ref_wav).exists():
                 raise RuntimeError(tr('The role {} does not exist', role)+f'\n{self=}')
 

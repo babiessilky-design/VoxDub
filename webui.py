@@ -1233,6 +1233,143 @@ def _download_video_from_url(url: str):
         return None, f"❌ {tr('URL download failed: {}', str(exc))}"
 
 
+_BUILTIN_VOICES = frozenset({
+    "ref_homme_fr.wav",
+    "ref_femme_fr.wav",
+    "en_female_1.wav",
+    "en_female_2.wav",
+    "zh_female_nverguo.wav",
+    "zh_female_cosy.wav",
+    "zh_male_bj.wav",
+    "zh_female_cn.wav",
+    "zh_female_tw.wav",
+})
+
+
+def _infer_voice_lang(filename: str) -> str:
+    low = filename.lower()
+    if low.startswith("fr_") or "_fr" in low:
+        return "FR"
+    if low.startswith("en_") or "_en" in low:
+        return "EN"
+    if low.startswith("zh_") or "_zh" in low:
+        return "ZH"
+    if low.startswith("es_") or "_es" in low:
+        return "ES"
+    if low.startswith("ja_") or "_ja" in low:
+        return "JA"
+    return "Custom"
+
+
+def _scan_voice_library():
+    """Return (table_rows, voice_names, path_map) across f5-tts/ and voice_library/."""
+    from videotrans.util.help_role import get_f5tts_role
+
+    role_map = get_f5tts_role()
+    rows = []
+    names = []
+    path_map = {}
+
+    for folder in ("f5-tts", "voice_library"):
+        vdir = Path(ROOT_DIR) / folder
+        if not vdir.is_dir():
+            continue
+        for wav in sorted(vdir.glob("*.wav")):
+            fname = wav.name
+            if fname in path_map:
+                continue
+            path_map[fname] = str(wav.resolve())
+            names.append(fname)
+            transcript = ""
+            if isinstance(role_map.get(fname), dict):
+                transcript = (role_map[fname].get("ref_text") or "").strip()
+            if not transcript:
+                txt = wav.with_suffix(".txt")
+                if txt.is_file():
+                    try:
+                        transcript = txt.read_text(encoding="utf-8", errors="ignore").strip()
+                    except OSError:
+                        transcript = ""
+            size_kb = round(wav.stat().st_size / 1024.0, 1)
+            badge = "Built-in" if fname in _BUILTIN_VOICES else "Custom"
+            rows.append([fname, _infer_voice_lang(fname), size_kb, transcript[:120], f"{folder}/ ({badge})"])
+    return rows, names, path_map
+
+
+def _sync_voice_to_params(wav_name: str, transcript: str):
+    existing_lines = [
+        ln.strip()
+        for ln in str(_safe_get("f5tts_role", "")).splitlines()
+        if ln.strip() and not ln.strip().startswith(f"{wav_name}#")
+    ]
+    clean_text = (transcript or "").strip().replace("\n", " ")
+    if clean_text:
+        existing_lines.insert(0, f"{wav_name}#{clean_text}")
+    updated = "\n".join(existing_lines)
+    _save_params({"f5tts_role": updated})
+    _user_params["f5tts_role"] = updated
+    return updated
+
+
+def _save_voice_to_library(audio_path, custom_name: str, transcript: str):
+    """Convert uploaded/recorded audio to 24kHz mono WAV inside f5-tts/ + .txt sidecar."""
+    if not audio_path:
+        return None, f"⚠️ {tr('Please upload or record an audio sample first')}"
+    f5tts_dir = Path(ROOT_DIR) / "f5-tts"
+    f5tts_dir.mkdir(parents=True, exist_ok=True)
+    src = Path(audio_path)
+    raw_name = (custom_name or "").strip() or src.stem
+    if raw_name.lower().endswith(".wav"):
+        raw_name = raw_name[:-4]
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", raw_name).strip("_") or f"voice_{int(time.time()) % 10000}"
+    dest_name = f"{safe_stem}.wav"
+    dest_path = f5tts_dir / dest_name
+    try:
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if ffmpeg_bin:
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(src), "-ac", "1", "-ar", "24000", str(dest_path)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            shutil.copy2(src, dest_path)
+    except Exception as exc:
+        return None, f"❌ {exc}"
+
+    clean_text = (transcript or "").strip().replace("\n", " ")
+    if clean_text:
+        dest_path.with_suffix(".txt").write_text(clean_text, encoding="utf-8")
+    _sync_voice_to_params(dest_name, clean_text)
+    return dest_name, f"✅ {tr('Reference voice added: {}', dest_name)}"
+
+
+def _delete_voice_from_library(wav_name: str):
+    if not wav_name:
+        return f"⚠️ {tr('Select Voice to Preview / Manage')}"
+    if wav_name in _BUILTIN_VOICES:
+        return f"⚠️ {tr('Built-in voices cannot be deleted')}"
+    removed = False
+    for folder in ("f5-tts", "voice_library"):
+        p = Path(ROOT_DIR) / folder / wav_name
+        if p.is_file():
+            p.unlink(missing_ok=True)
+            p.with_suffix(".txt").unlink(missing_ok=True)
+            removed = True
+    if removed:
+        existing_lines = [
+            ln.strip()
+            for ln in str(_safe_get("f5tts_role", "")).splitlines()
+            if ln.strip() and not ln.strip().startswith(f"{wav_name}#")
+        ]
+        updated = "\n".join(existing_lines)
+        _save_params({"f5tts_role": updated})
+        _user_params["f5tts_role"] = updated
+        return f"✅ {tr('Voice deleted: {}', wav_name)}"
+    return f"⚠️ {wav_name}"
+
+
 def build_ui(theme=None, css=None):
     import gradio as gr
 
@@ -1276,14 +1413,20 @@ def build_ui(theme=None, css=None):
                     preset_fast_btn = gr.Button(
                         tr("Preset: Fast Free Dubbing"), size="sm", variant="secondary"
                     )
+                    preset_omnivoice_btn = gr.Button(
+                        tr("Preset: OmniVoice Clone"), size="sm", variant="secondary"
+                    )
+                    preset_chatterbox_btn = gr.Button(
+                        tr("Preset: ChatterBox Clone"), size="sm", variant="secondary"
+                    )
+                    preset_kokoro_btn = gr.Button(
+                        tr("Preset: Kokoro Studio"), size="sm", variant="secondary"
+                    )
+                    preset_f5_btn = gr.Button(
+                        tr("Preset: F5-TTS Clone"), size="sm", variant="secondary"
+                    )
                     preset_cinema_btn = gr.Button(
                         tr("Preset: Cinema (Keep BGM)"), size="sm", variant="secondary"
-                    )
-                    preset_clone_btn = gr.Button(
-                        tr("Preset: Voice Cloning"), size="sm", variant="secondary"
-                    )
-                    preset_sub_btn = gr.Button(
-                        tr("Preset: Subtitles Only"), size="sm", variant="secondary"
                     )
                 preset_status = gr.Markdown("", visible=False)
 
@@ -1497,6 +1640,24 @@ def build_ui(theme=None, css=None):
                                     step=0.1,
                                     label=tr("Background Audio Volume"),
                                 )
+                            with gr.Row():
+                                enable_diariz = gr.Checkbox(
+                                    label=tr("Enable Speaker Diarization"),
+                                    value=bool(_user_params.get("enable_diariz", False)),
+                                )
+                                speaker_engine = gr.Dropdown(
+                                    choices=["built", "pyannote", "nemotron-3-diarization", "ali_CAM"],
+                                    value=str(_user_settings.get("speaker_type", "built")),
+                                    label=tr("Diarization Engine"),
+                                    interactive=True,
+                                )
+                                nums_diariz = gr.Slider(
+                                    minimum=-1,
+                                    maximum=10,
+                                    value=int(_user_params.get("nums_diariz", -1)),
+                                    step=1,
+                                    label=tr("Number of Speakers (-1 = Auto)"),
+                                )
 
                         _device_choices = _build_device_choices()
                         _saved_device = str(_user_settings.get("device_name", "auto"))
@@ -1618,41 +1779,80 @@ def build_ui(theme=None, css=None):
                     outputs=[tts_choice, prev_tts, voice_role, channel_warning],
                 )
 
-                # Quick Dubbing Presets
+                # Quick Dubbing & TTS Engine Presets (MKtranslate-inspired)
+                def _tts_name_by_id(tts_id: int) -> str:
+                    prov = tts.ID_NAME_DICT.get(tts_id)
+                    return prov.name if prov else TTS_NAMES[0]
+
+                def _pick_best_role(roles, lang_code: str, is_clone_engine: bool) -> str:
+                    if not roles:
+                        return "No"
+                    l2 = (lang_code or "").lower().split("-")[0]
+                    if is_clone_engine:
+                        if l2 == "fr":
+                            for pref in ("ref_homme_fr.wav", "ref_femme_fr.wav", "clone"):
+                                if pref in roles:
+                                    return pref
+                        elif l2 == "en":
+                            for pref in ("en_female_1.wav", "en_female_2.wav", "clone"):
+                                if pref in roles:
+                                    return pref
+                        elif l2 == "zh":
+                            for pref in ("zh_female_cosy.wav", "zh_male_bj.wav", "clone"):
+                                if pref in roles:
+                                    return pref
+                        if "clone" in roles:
+                            return "clone"
+                    for r in roles:
+                        if r != "No":
+                            return r
+                    return roles[0]
+
                 def _apply_preset(preset_key, target_display):
                     fast_recogn = RECOGN_NAMES[0]
                     fast_trans = TRANSLATE_NAMES[0]
-                    edge_tts = TTS_NAMES[0]
-                    clone_tts = TTS_NAMES[3] if len(TTS_NAMES) > 3 else edge_tts
                     lang_code = _lang_code_from_display(target_display)
+                    is_clone_engine = False
 
                     if preset_key == "fast":
-                        chosen_tts = edge_tts
+                        chosen_tts = _tts_name_by_id(tts.EDGE_TTS)
                         sep, bgm, v_auto, sub_t = False, True, True, tr("Embed hard subtitles")
                         label = tr("Preset: Fast Free Dubbing")
-                    elif preset_key == "cinema":
-                        chosen_tts = edge_tts
+                    elif preset_key == "omnivoice":
+                        chosen_tts = _tts_name_by_id(tts.OMNIVOICE_TTS)
+                        sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
+                        label = tr("Preset: OmniVoice Clone")
+                        is_clone_engine = True
+                    elif preset_key == "chatterbox":
+                        chosen_tts = _tts_name_by_id(tts.CHATTERBOX_TTS)
+                        sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
+                        label = tr("Preset: ChatterBox Clone")
+                        is_clone_engine = True
+                    elif preset_key == "kokoro":
+                        chosen_tts = _tts_name_by_id(tts.KOKORO_TTS)
+                        sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
+                        label = tr("Preset: Kokoro Studio")
+                    elif preset_key == "f5":
+                        chosen_tts = _tts_name_by_id(tts.F5_TTS)
+                        sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
+                        label = tr("Preset: F5-TTS Clone")
+                        is_clone_engine = True
+                    else:
+                        chosen_tts = _tts_name_by_id(tts.EDGE_TTS)
                         sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
                         label = tr("Preset: Cinema (Keep BGM)")
-                    elif preset_key == "clone":
-                        chosen_tts = clone_tts
-                        sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
-                        label = tr("Preset: Voice Cloning")
-                    else:
-                        chosen_tts = edge_tts
-                        sep, bgm, v_auto, sub_t = False, False, False, tr("Embed hard subtitles")
-                        label = tr("Preset: Subtitles Only")
 
                     tts_idx = _tts_index_from_display(chosen_tts)
                     try:
                         roles = role_menu(tts_idx, langcode=lang_code) or ["No"]
                     except Exception:
                         roles = ["No"]
-                    role_val = "No" if preset_key == "sub" else (roles[0] if roles else "No")
+                    role_val = _pick_best_role(roles, lang_code, is_clone_engine)
                     return (
                         fast_recogn,
                         DEFAULT_MODEL,
                         fast_trans,
+                        chosen_tts,
                         chosen_tts,
                         gr.update(choices=roles, value=role_val),
                         v_auto,
@@ -1667,6 +1867,7 @@ def build_ui(theme=None, css=None):
                     model_choice,
                     translate_choice,
                     tts_choice,
+                    prev_tts,
                     voice_role,
                     voice_autorate,
                     is_separate,
@@ -1679,18 +1880,28 @@ def build_ui(theme=None, css=None):
                     inputs=[target_lang],
                     outputs=_preset_outputs,
                 )
+                preset_omnivoice_btn.click(
+                    fn=lambda t: _apply_preset("omnivoice", t),
+                    inputs=[target_lang],
+                    outputs=_preset_outputs,
+                )
+                preset_chatterbox_btn.click(
+                    fn=lambda t: _apply_preset("chatterbox", t),
+                    inputs=[target_lang],
+                    outputs=_preset_outputs,
+                )
+                preset_kokoro_btn.click(
+                    fn=lambda t: _apply_preset("kokoro", t),
+                    inputs=[target_lang],
+                    outputs=_preset_outputs,
+                )
+                preset_f5_btn.click(
+                    fn=lambda t: _apply_preset("f5", t),
+                    inputs=[target_lang],
+                    outputs=_preset_outputs,
+                )
                 preset_cinema_btn.click(
                     fn=lambda t: _apply_preset("cinema", t),
-                    inputs=[target_lang],
-                    outputs=_preset_outputs,
-                )
-                preset_clone_btn.click(
-                    fn=lambda t: _apply_preset("clone", t),
-                    inputs=[target_lang],
-                    outputs=_preset_outputs,
-                )
-                preset_sub_btn.click(
-                    fn=lambda t: _apply_preset("sub", t),
                     inputs=[target_lang],
                     outputs=_preset_outputs,
                 )
@@ -1737,6 +1948,9 @@ def build_ui(theme=None, css=None):
                         embed_bgm_val,
                         loop_bgm_name,
                         backaudio_volume_val,
+                        enable_diariz_val,
+                        speaker_engine_val,
+                        nums_diariz_val,
                         cuda_val,
                         device_val,
                 ):
@@ -1744,6 +1958,9 @@ def build_ui(theme=None, css=None):
                     if not file_path:
                         yield tr("Please select a video or audio file first"), None, [], _BTN_IDLE
                         return
+                    if speaker_engine_val:
+                        _user_settings["speaker_type"] = str(speaker_engine_val)
+                        _save_settings(_user_settings)
                     if device_val:
                         _user_settings["device_name"] = device_val
                         _save_settings(_user_settings)
@@ -1815,8 +2032,8 @@ def build_ui(theme=None, css=None):
                             "model_name": model_name,
                             "is_cuda": cuda_val,
                             "remove_noise": remove_noise_val,
-                            "enable_diariz": False,
-                            "nums_diariz": -1,
+                            "enable_diariz": bool(enable_diariz_val),
+                            "nums_diariz": int(nums_diariz_val),
                             "detect_language": source_code,
                             "rephrase": 0,
                             "fix_punc": fix_punc_val,
@@ -1988,17 +2205,152 @@ def build_ui(theme=None, css=None):
                         embed_bgm,
                         loop_bgm,
                         backaudio_volume,
+                        enable_diariz,
+                        speaker_engine,
+                        nums_diariz,
                         cuda_accel,
                         device_choice,
                     ],
                     outputs=[log_output, video_preview, result_files, start_btn],
                 )
 
-            # === Tab 2: 渠道设置 ===
+            # === Tab 2: 🎙️ Voice Library (MKtranslate-inspired) ===
+            with gr.Tab(tr("Voice Library"), id="voice_library"):
+                gr.Markdown(tr("Voice Library Overview"))
+                _init_vrows, _init_vnames, _init_vpaths = _scan_voice_library()
+                _init_vpick = _init_vnames[0] if _init_vnames else None
+                _init_vpreview = _init_vpaths.get(_init_vpick) if _init_vpick else None
+
+                vlib_table = gr.Dataframe(
+                    headers=["Voice File", "Lang", "Size (KB)", "Transcript", "Source"],
+                    value=_init_vrows,
+                    interactive=False,
+                    wrap=True,
+                )
+
+                with gr.Row():
+                    vlib_selector = gr.Dropdown(
+                        choices=_init_vnames,
+                        value=_init_vpick,
+                        label=tr("Select Voice to Preview / Manage"),
+                        interactive=True,
+                        scale=2,
+                    )
+                    vlib_audio_preview = gr.Audio(
+                        value=_init_vpreview,
+                        label=tr("Voice Audio Preview"),
+                        interactive=False,
+                        scale=3,
+                    )
+
+                with gr.Row():
+                    vlib_use_btn = gr.Button(tr("Use Voice in Dubbing Tab"), variant="primary", size="sm")
+                    vlib_refresh_btn = gr.Button(tr("Refresh Voice Library"), variant="secondary", size="sm")
+                    vlib_delete_btn = gr.Button(tr("Delete Selected Voice"), variant="stop", size="sm")
+                vlib_status = gr.Markdown("", visible=False)
+
+                with gr.Accordion(tr("Add New Voice to Library"), open=True):
+                    with gr.Row():
+                        vlib_upload = gr.Audio(
+                            label=tr("Audio Sample (.wav / .mp3 / .m4a or Mic)"),
+                            type="filepath",
+                            sources=["upload", "microphone"],
+                        )
+                        with gr.Column():
+                            vlib_name_in = gr.Textbox(
+                                label=tr("Custom Voice Name (optional)"),
+                                placeholder="narrator_fr",
+                            )
+                            vlib_text_in = gr.Textbox(
+                                label=tr("Spoken Transcript (optional for OmniVoice / ChatterBox)"),
+                                placeholder=tr("Type the exact words spoken in the reference clip..."),
+                                lines=3,
+                            )
+                    vlib_save_btn = gr.Button(tr("Save Voice to Library"), variant="primary")
+
+                def _vlib_preview_change(selected_name):
+                    _, _, pmap = _scan_voice_library()
+                    return pmap.get(selected_name)
+
+                def _vlib_refresh(keep_name=None):
+                    rows, names, pmap = _scan_voice_library()
+                    pick = keep_name if keep_name in names else (names[0] if names else None)
+                    return (
+                        rows,
+                        gr.update(choices=names, value=pick),
+                        pmap.get(pick) if pick else None,
+                    )
+
+                def _vlib_add(audio_path, custom_name, transcript):
+                    saved_name, msg = _save_voice_to_library(audio_path, custom_name, transcript)
+                    rows, sel_upd, prev = _vlib_refresh(keep_name=saved_name)
+                    return rows, sel_upd, prev, gr.Markdown(msg, visible=True)
+
+                def _vlib_del(selected_name):
+                    msg = _delete_voice_from_library(selected_name)
+                    rows, sel_upd, prev = _vlib_refresh()
+                    return rows, sel_upd, prev, gr.Markdown(msg, visible=True)
+
+                def _vlib_use_in_dubbing(selected_name, cur_tts_display, cur_target_display):
+                    if not selected_name:
+                        return cur_tts_display, cur_tts_display, gr.update(), gr.Markdown("", visible=False)
+                    clone_tts_ids = {
+                        tts.OMNIVOICE_TTS,
+                        tts.CHATTERBOX_TTS,
+                        tts.F5_TTS,
+                        tts.MOSS_TTS,
+                        tts.CONFUCIUS_TTS,
+                        tts.COSYVOICE_TTS,
+                        tts.FISHTTS,
+                        tts.INDEX_TTS,
+                    }
+                    cur_idx = _tts_index_from_display(cur_tts_display)
+                    chosen_tts = cur_tts_display
+                    if cur_idx not in clone_tts_ids:
+                        chosen_tts = _tts_name_by_id(tts.OMNIVOICE_TTS)
+                    new_idx = _tts_index_from_display(chosen_tts)
+                    lang_code = _lang_code_from_display(cur_target_display)
+                    roles = role_menu(new_idx, langcode=lang_code) or ["No"]
+                    if selected_name not in roles:
+                        roles = roles + [selected_name]
+                    return (
+                        chosen_tts,
+                        chosen_tts,
+                        gr.update(choices=roles, value=selected_name),
+                        gr.Markdown(f"✅ {tr('Voice selected for dubbing: {}', selected_name)} ({chosen_tts})", visible=True),
+                    )
+
+                vlib_selector.change(
+                    fn=_vlib_preview_change,
+                    inputs=[vlib_selector],
+                    outputs=[vlib_audio_preview],
+                )
+                vlib_refresh_btn.click(
+                    fn=lambda: _vlib_refresh(),
+                    inputs=[],
+                    outputs=[vlib_table, vlib_selector, vlib_audio_preview],
+                )
+                vlib_save_btn.click(
+                    fn=_vlib_add,
+                    inputs=[vlib_upload, vlib_name_in, vlib_text_in],
+                    outputs=[vlib_table, vlib_selector, vlib_audio_preview, vlib_status],
+                )
+                vlib_delete_btn.click(
+                    fn=_vlib_del,
+                    inputs=[vlib_selector],
+                    outputs=[vlib_table, vlib_selector, vlib_audio_preview, vlib_status],
+                )
+                vlib_use_btn.click(
+                    fn=_vlib_use_in_dubbing,
+                    inputs=[vlib_selector, tts_choice, target_lang],
+                    outputs=[tts_choice, prev_tts, voice_role, vlib_status],
+                )
+
+            # === Tab 3: 渠道设置 ===
             with gr.Tab(tr("Channel Settings"), id="settings"):
                 build_channel_settings()
 
-            # === Tab 3: 高级选项 ===
+            # === Tab 4: 高级选项 ===
             with gr.Tab(tr("Advanced Options"), id="advanced"):
                 build_advanced_settings()
 

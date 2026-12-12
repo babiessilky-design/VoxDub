@@ -31,7 +31,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     fontconfig fonts-noto-cjk fonts-liberation fonts-dejavu wget \
     xz-utils git libglib2.0-0 libgl1 libsm6 libxext6 libxrender-dev \
-    libxkbcommon-x11-0 libdbus-1-3 libsndfile1 python3-dev rubberband-cli libsndfile1-dev \
+    libxkbcommon-x11-0 libdbus-1-3 libsndfile1 python3-dev rubberband-cli libsndfile1-dev espeak-ng \
     && wget -q https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz \
     && tar -Jxf ffmpeg-release-amd64-static.tar.xz \
     && cp ffmpeg-*-static/ffmpeg /usr/local/bin/ \
@@ -46,7 +46,7 @@ COPY pyproject.toml uv.lock .python-version* ./
 RUN if [ "${USE_CUDA}" = "true" ]; then \
         echo ">>> CUDA" && \
         uv pip install --system -r pyproject.toml --all-extras && \
-        uv pip install --system yt-dlp && \
+        uv pip install --system yt-dlp "kokoro>=0.9.4" && \
         uv pip install --system torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128 && \
         uv pip install --system nvidia-cublas-cu12 nvidia-cudnn-cu12; \
     else \
@@ -54,7 +54,7 @@ RUN if [ "${USE_CUDA}" = "true" ]; then \
         # Pre-install CPU PyTorch so that 'uv pip install -r pyproject.toml' sees torch as satisfied and does not download NVIDIA CUDA wheels \
         uv pip install --system torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cpu && \
         uv pip install --system -r pyproject.toml --all-extras && \
-        uv pip install --system yt-dlp; \
+        uv pip install --system yt-dlp "kokoro>=0.9.4"; \
     fi && \
     rm -rf /root/.cache/uv /tmp/*
 

@@ -374,15 +374,51 @@ def get_chatterbox_role():
     rolelist["default"]='default'
     return rolelist
 
+def resolve_voice_library_wav(role: str) -> str | None:
+    """Resolve a reference voice filename across f5-tts/ and voice_library/."""
+    if not role or role in ("No", "clone", "default"):
+        return None
+    for folder in ("f5-tts", "voice_library"):
+        base = Path(ROOT_DIR) / folder
+        cand = base / role
+        if cand.is_file():
+            return cand.as_posix()
+        if not role.lower().endswith(".wav"):
+            cand_wav = base / f"{role}.wav"
+            if cand_wav.is_file():
+                return cand_wav.as_posix()
+    return None
+
+
 def get_f5tts_role():
     rolelist = {"No": "No", "clone": "clone"}
-    if not params.get('f5tts_role', '').strip():
-        return rolelist
-    for it in params.get('f5tts_role', '').strip().split("\n"):
-        tmp = it.strip().split('#')
-        if len(tmp) != 2:
+    # 1. Explicit entries from params['f5tts_role']
+    if params.get('f5tts_role', '').strip():
+        for it in params.get('f5tts_role', '').strip().split("\n"):
+            tmp = it.strip().split('#', 1)
+            if len(tmp) != 2:
+                continue
+            wav_name = tmp[0].strip()
+            ref_text = tmp[1].strip()
+            if wav_name:
+                rolelist[wav_name] = {"ref_wav": wav_name, "ref_text": ref_text}
+    # 2. Dynamic scan of f5-tts/ and voice_library/ (MKtranslate-style auto-discovery)
+    for folder in ("f5-tts", "voice_library"):
+        vdir = Path(ROOT_DIR) / folder
+        if not vdir.is_dir():
             continue
-        rolelist[tmp[0]] = {"ref_wav": tmp[0], "ref_text": tmp[1]}
+        for wav_file in sorted(vdir.glob("*.wav")):
+            fname = wav_file.name
+            if fname in rolelist:
+                continue
+            txt_file = wav_file.with_suffix(".txt")
+            ref_text = ""
+            if txt_file.is_file():
+                try:
+                    ref_text = txt_file.read_text(encoding="utf-8", errors="ignore").strip()
+                except OSError:
+                    ref_text = ""
+            rolelist[fname] = {"ref_wav": fname, "ref_text": ref_text}
     return rolelist
 
 

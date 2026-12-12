@@ -33,10 +33,11 @@
 
 ## ✨ Fonctionnalités clés
 
-- **⚡ 4 Préréglages en 1 clic** : *Doublage Rapide Gratuit*, *Cinéma (garder la musique)*, *Clonage Vocal (F5-TTS)*, *Sous-titres Uniquement*.
+- **⚡ 6 Préréglages moteurs en 1 clic** : *Edge-TTS (Rapide Gratuit)*, **OmniVoice (Clonage)**, **ChatterBox Multilingue**, **Kokoro Studio (Local natif)**, **F5-TTS (Clonage)** et *Cinéma (garder la musique)*.
+- **🎙️ Bibliothèque de Voix interactive** : **9 voix intégrées (FR / EN / ZH)** dont `ref_homme_fr.wav` & `ref_femme_fr.wav`, écoute directe dans le navigateur, ajout par fichier ou micro (conversion auto WAV 24 kHz mono) et scan automatique de `f5-tts/` et `voice_library/`.
+- **👥 Diarisation Multi-Locuteurs** : activable directement dans l'interface (`built`, `pyannote`, `nemotron-3`) avec champ `YOUR_HF_TOKEN` intégré dans le notebook Colab.
 - **🔗 Import direct par URL** : colle un lien YouTube, TikTok, X ou MP4 directement dans l'interface WebUI (`yt-dlp` intégré).
-- **🎙️ Clonage vocal depuis le navigateur** : importe un extrait vocal (`.wav / .mp3 / .m4a`) directement dans l'onglet *Audio de référence* (conversion automatique en WAV 24 kHz mono).
-- **💾 Sauvegarde Google Drive & Cache modèles** : ne retélécharge plus Whisper ou F5-TTS entre deux sessions Colab.
+- **💾 Sauvegarde Google Drive & Cache modèles** : ne retélécharge plus Whisper, OmniVoice ou ChatterBox entre deux sessions Colab.
 - **🌐 Double tunnel public** : lien Gradio (`*.gradio.live`) ou **Cloudflare Tunnel (`*.trycloudflare.com`)** ultra-rapide si Gradio est lent.
 
 ---

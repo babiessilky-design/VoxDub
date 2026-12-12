@@ -154,10 +154,60 @@ DEFAULT_MODEL = (
     else FASTER_MODEL_NAMES[0]
 )
 
+from videotrans.webui_i18n import WEBUI_LOCALE as _ACTIVE_WEBUI_LOCALE
+
 LANG_DISPLAY_NAMES = list(LANGNAME_DICT.values())
 LANG_CHOICES = [(name, code) for code, name in LANGNAME_DICT.items()]
 DEFAULT_SOURCE_LANG = next(iter(LANGNAME_DICT))
-DEFAULT_TARGET_LANG = "-"
+
+
+def _default_target_lang() -> str:
+    loc = (_ACTIVE_WEBUI_LOCALE or "en_US").lower()
+    if loc.startswith("fr") and "fr" in LANGNAME_DICT:
+        return "fr"
+    if loc.startswith("zh") and "zh-cn" in LANGNAME_DICT:
+        return "zh-cn"
+    if "en" in LANGNAME_DICT:
+        return "en"
+    return "-"
+
+
+DEFAULT_TARGET_LANG = _default_target_lang()
+
+
+def _effective_role_lang(target_display: str) -> str:
+    code = _lang_code_from_display(target_display)
+    if not code or code == "-":
+        return DEFAULT_TARGET_LANG if DEFAULT_TARGET_LANG != "-" else "en"
+    return code
+
+
+def _default_speaker_for_roles(roles: List[str], lang_code: str, tts_idx: int) -> str:
+    if not roles:
+        return "No"
+    l2 = (lang_code or "").lower().split("-")[0]
+    if tts_idx == tts.EDGE_TTS:
+        if l2 == "fr":
+            for pref in ("Henri(Male/FR)", "Denise(Female/FR)", "RemyMultilingual(Male/FR)"):
+                if pref in roles:
+                    return pref
+        elif l2 == "en":
+            for pref in ("AndrewMultilingual(Male/US)", "AvaMultilingual(Female/US)", "Guy(Male/US)", "Jenny(Female/US)"):
+                if pref in roles:
+                    return pref
+    elif tts_idx in _CROSS_LINGUAL_TTS_IDS:
+        if l2 == "fr":
+            for pref in ("ref_homme_fr.wav", "ref_femme_fr.wav", "clone"):
+                if pref in roles:
+                    return pref
+        elif l2 == "en":
+            for pref in ("cosy.wav", "en_female_1.wav", "clone"):
+                if pref in roles:
+                    return pref
+    for r in roles:
+        if r != "No":
+            return r
+    return roles[0]
 
 SUBTITLE_TYPES = {
     tr("No subtitles"): 0,
@@ -1439,9 +1489,14 @@ def _synthesize_or_load_voice_preview(tts_display: str, role_name: str, target_d
         out_mp3 = prev_dir / f"{safe_tag}.mp3"
         try:
             import edge_tts
+            from videotrans.util.help_role import get_edge_rolelist
+
+            real_voice = get_edge_rolelist(role_name=role_name, locale=lang2) or role_name
+            if isinstance(real_voice, dict):
+                real_voice = role_name
 
             async def _gen():
-                comm = edge_tts.Communicate(sample_text, role_name)
+                comm = edge_tts.Communicate(sample_text, real_voice)
                 await comm.save(str(out_mp3))
 
             try:
@@ -1628,11 +1683,15 @@ def build_ui(theme=None, css=None):
                             label=tr("Source Language"),
                             interactive=True,
                         )
+                        _saved_target = _user_params.get("target_language", "")
+                        _init_target_val = (
+                            _lang_code_from_display(_saved_target)
+                            if _saved_target and _saved_target != "-"
+                            else DEFAULT_TARGET_LANG
+                        )
                         target_lang = gr.Dropdown(
                             choices=[("-", "-")] + LANG_CHOICES,
-                            value=_lang_code_from_display(
-                                _user_params.get("target_language", DEFAULT_TARGET_LANG)
-                            ),
+                            value=_init_target_val,
                             label=tr("Target Language"),
                             interactive=True,
                         )
@@ -1653,14 +1712,7 @@ def build_ui(theme=None, css=None):
                             if str(_user_params.get("tts_type", "")).isdigit()
                             else DEFAULT_TTS
                         )
-                        _init_target = _user_params.get(
-                            "target_language", DEFAULT_TARGET_LANG
-                        )
-                        _init_langcode = (
-                            _lang_code_from_display(_init_target)
-                            if _init_target and _init_target != "-"
-                            else None
-                        )
+                        _init_langcode = _effective_role_lang(_init_target_val)
                         try:
                             _init_roles = role_menu(
                                 _init_tts_idx, langcode=_init_langcode
@@ -1672,8 +1724,8 @@ def build_ui(theme=None, css=None):
                         _saved_role = _user_params.get("voice_role", "No")
                         _init_role_val = (
                             _saved_role
-                            if _saved_role in _init_roles
-                            else _init_roles[0]
+                            if _saved_role in _init_roles and _saved_role != "No"
+                            else _default_speaker_for_roles(_init_roles, _init_langcode, _init_tts_idx)
                         )
                         with gr.Row():
                             voice_role = gr.Dropdown(
@@ -1898,14 +1950,14 @@ def build_ui(theme=None, css=None):
                         choice = prev
                         warning_md = gr.Markdown(f"⚠️ {msg}", visible=True)
                     tts_idx = _tts_index_from_display(choice)
-                    lang_code = _lang_code_from_display(target_display)
+                    lang_code = _effective_role_lang(target_display)
                     try:
                         roles = role_menu(tts_idx, langcode=lang_code)
                         if not roles:
                             roles = ["No"]
                     except Exception:
                         roles = ["No"]
-                    first_role = roles[0] if roles else "No"
+                    first_role = _default_speaker_for_roles(roles, lang_code, tts_idx)
                     return (
                         choice,
                         choice,
@@ -1982,7 +2034,7 @@ def build_ui(theme=None, css=None):
                 def _apply_preset(preset_key, target_display):
                     fast_recogn = RECOGN_NAMES[0]
                     fast_trans = TRANSLATE_NAMES[0]
-                    lang_code = _lang_code_from_display(target_display)
+                    lang_code = _effective_role_lang(target_display)
                     is_clone_engine = False
 
                     if preset_key == "fast":
@@ -2023,7 +2075,7 @@ def build_ui(theme=None, css=None):
                         roles = role_menu(tts_idx, langcode=lang_code) or ["No"]
                     except Exception:
                         roles = ["No"]
-                    role_val = _pick_best_role(roles, lang_code, is_clone_engine)
+                    role_val = _default_speaker_for_roles(roles, lang_code, tts_idx)
                     return (
                         fast_recogn,
                         DEFAULT_MODEL,
@@ -2093,19 +2145,20 @@ def build_ui(theme=None, css=None):
 
                 def update_voice_roles(tts_display, target_display):
                     tts_idx = _tts_index_from_display(tts_display)
-                    lang_code = _lang_code_from_display(target_display)
+                    lang_code = _effective_role_lang(target_display)
                     try:
                         roles = role_menu(tts_idx, langcode=lang_code)
                         if not roles:
                             roles = ["No"]
                     except Exception:
                         roles = ["No"]
-                    return gr.update(choices=roles, value=roles[0] if roles else "No")
+                    picked = _default_speaker_for_roles(roles, lang_code, tts_idx)
+                    return gr.update(choices=roles, value=picked), _instant_role_preview(picked)
 
                 target_lang.change(
                     fn=update_voice_roles,
                     inputs=[tts_choice, target_lang],
-                    outputs=[voice_role],
+                    outputs=[voice_role, voice_preview_audio],
                 )
 
                 # 执行翻译

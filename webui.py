@@ -1236,8 +1236,10 @@ def _download_video_from_url(url: str):
 _BUILTIN_VOICES = frozenset({
     "ref_homme_fr.wav",
     "ref_femme_fr.wav",
+    "cosy.wav",
     "en_female_1.wav",
     "en_female_2.wav",
+    "f5-tts_nverguo.wav",
     "zh_female_nverguo.wav",
     "zh_female_cosy.wav",
     "zh_male_bj.wav",
@@ -1250,9 +1252,9 @@ def _infer_voice_lang(filename: str) -> str:
     low = filename.lower()
     if low.startswith("fr_") or "_fr" in low:
         return "FR"
-    if low.startswith("en_") or "_en" in low:
+    if low.startswith("en_") or "_en" in low or low == "cosy.wav":
         return "EN"
-    if low.startswith("zh_") or "_zh" in low:
+    if low.startswith("zh_") or "_zh" in low or "nverguo" in low:
         return "ZH"
     if low.startswith("es_") or "_es" in low:
         return "ES"
@@ -1418,6 +1420,9 @@ def build_ui(theme=None, css=None):
                     )
                     preset_chatterbox_btn = gr.Button(
                         tr("Preset: ChatterBox Clone"), size="sm", variant="secondary"
+                    )
+                    preset_fish_btn = gr.Button(
+                        tr("Preset: Fish Audio S2-Pro"), size="sm", variant="secondary"
                     )
                     preset_kokoro_btn = gr.Button(
                         tr("Preset: Kokoro Studio"), size="sm", variant="secondary"
@@ -1828,6 +1833,11 @@ def build_ui(theme=None, css=None):
                         sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
                         label = tr("Preset: ChatterBox Clone")
                         is_clone_engine = True
+                    elif preset_key == "fish":
+                        chosen_tts = _tts_name_by_id(tts.FISHTTS)
+                        sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
+                        label = tr("Preset: Fish Audio S2-Pro")
+                        is_clone_engine = True
                     elif preset_key == "kokoro":
                         chosen_tts = _tts_name_by_id(tts.KOKORO_TTS)
                         sep, bgm, v_auto, sub_t = True, True, True, tr("Embed hard subtitles")
@@ -1887,6 +1897,11 @@ def build_ui(theme=None, css=None):
                 )
                 preset_chatterbox_btn.click(
                     fn=lambda t: _apply_preset("chatterbox", t),
+                    inputs=[target_lang],
+                    outputs=_preset_outputs,
+                )
+                preset_fish_btn.click(
+                    fn=lambda t: _apply_preset("fish", t),
                     inputs=[target_lang],
                     outputs=_preset_outputs,
                 )

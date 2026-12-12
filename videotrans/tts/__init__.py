@@ -85,6 +85,12 @@ def is_input_api(tts_type: int = None, return_str=False):
         if importlib.util.find_spec("kokoro") is not None:
             return True
 
+    if tts_type == FISHTTS:
+        from videotrans.tts._fishtts import _fish_local_available
+        import os
+        if _fish_local_available() or os.environ.get("FISH_API_KEY") or params.get("fishaudio_key"):
+            return True
+
     if _cls.key_name and not params.get(_cls.key_name):
         if return_str:
             return "Please configure the SK or API information of the channel first."

@@ -44,7 +44,13 @@ uv python install 3.10
 # 3. Sync isolated Python 3.10 virtual environment
 echo "[3/4] Installing VoxDub Python dependencies (this takes ~2-4 min on first run)..."
 uv sync --python 3.10 --no-dev
-uv pip install --python .venv/bin/python yt-dlp "kokoro>=0.9.4" soundfile nvidia-cublas-cu12 nvidia-cudnn-cu12
+uv pip install --python .venv/bin/python yt-dlp "kokoro>=0.9.4" soundfile ormsgpack loguru pyrootutils descript-audio-codec nvidia-cublas-cu12 nvidia-cudnn-cu12
+
+# Clone Fish Speech runtime for native local FP16 Fish Audio S2-Pro
+if [ ! -d "$REPO_DIR/fish_speech" ]; then
+  echo "🐟 Setting up Fish Speech runtime (Fish Audio S2-Pro local FP16)..."
+  git clone --depth 1 https://github.com/fishaudio/fish-speech.git "$REPO_DIR/fish_speech" || true
+fi
 
 # 4. Smart CUDA verification for Colab T4 / L4 / A100 drivers
 echo "[4/4] Verifying GPU / CUDA acceleration..."

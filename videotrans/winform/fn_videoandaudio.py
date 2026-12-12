@@ -1,0 +1,182 @@
+# 水印
+
+def openwin():
+    from videotrans.winform import get_cls
+    from videotrans.util._ffmpeg_audio import change_speed_rubberband
+    from videotrans.util._ffmpeg_runner import runffmpeg
+    from videotrans.util._ffprobe import get_video_info, get_audio_time, get_video_duration
+    from videotrans.util.help_misc import show_error
+
+
+    import json
+    import os
+    import time
+    from pathlib import Path
+    from PySide6.QtCore import QThread, Signal, QUrl,QTimer
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QFileDialog
+
+    from videotrans.configure import constants
+    from videotrans.configure.config import tr,app_cfg, params
+    from videotrans.configure import config
+
+
+    class CompThread(QThread):
+        uito = Signal(str)
+
+        def __init__(self, *, parent=None, remain=False, folder=None, audio_process=0):
+            super().__init__(parent=parent)
+            self.remain = remain
+            self.folder = folder
+            self.audio_process = audio_process
+
+        # 取出具有相同名称的视频和音频文件，组装为dict待处理
+        def get_list(self):
+            videos = {}
+            audios = {}
+            for it in Path(self.folder).iterdir():
+                if it.is_file():
+                    suffix = it.suffix.lower()[1:]
+                    if suffix in constants.VIDEO_EXTS:
+                        videos[it.stem] = it.resolve().as_posix()
+                    elif suffix in constants.AUDIO_EXITS:
+                        audios[it.stem] = it.resolve().as_posix()
+
+            vailfiles = {}
+            for key, val in videos.items():
+                if key in audios:
+                    vailfiles[key] = {"video": val, "audio": audios[key]}
+            length = len(vailfiles.keys())
+            if length < 1:
+                return None, 0
+            return vailfiles, length
+
+        def post(self, type='logs', text=""):
+            self.uito.emit(json.dumps({"type": type, "text": text}))
+
+        def run(self) -> None:
+            # 不切换工作目录：所用路径都是绝对路径。os.chdir 会改变整个软件的工作目录，输出目录不存在时还会在发出任何消息前出错，按钮一直显示“执行中”
+            target_dir=winobj.output_data.text()
+            # 确保临时目录存在
+            os.makedirs(config.TEMP_DIR, exist_ok=True)
+
+            vailfiles, length = self.get_list()
+            if not vailfiles:
+                self.post(type='error',
+                          text=tr("Video and audio of the same name do not exist and cannot be merged"))
+                return
+
+            percent = 0
+            self.post(tr('There are {} sets of videos with the same name and audio that need to be merged.',length))
+            for name, info in vailfiles.items():
+                result_file = target_dir + f'/{name}.mp4'
+                audio = info['audio']
+                try:
+                    self.post(f'{Path(audio).name} --> {Path(info["video"]).name} ')
+                    video_time = get_video_duration(info['video'])
+                    audio_time = int(get_audio_time(audio))
+                    tmp_audio = config.TEMP_DIR + f"/{time.time()}-{Path(audio).name}"
+                    if audio_time > video_time and self.audio_process == 0:
+                        runffmpeg(
+                            ['-y', '-i', audio, '-ss', '00:00:00.000', '-t', str(video_time / 1000), tmp_audio])
+                        audio = tmp_audio
+                    elif audio_time > video_time and self.audio_process == 1:
+                        change_speed_rubberband(audio, tmp_audio, video_time)
+                        audio = tmp_audio
+                    if self.remain:
+                        # 需要保留原声
+                        video_info = get_video_info(info['video'])
+                        if video_info['streams_audio']:
+                            tmp_mp4 = config.TEMP_DIR + f"/{name}-{time.time()}.m4a"
+                            # 存在声音，则需要混合
+                            runffmpeg([
+                                '-y',
+                                '-i',
+                                info['video'],
+                                "-vn",
+                                '-i',
+                                audio,
+                                '-filter_complex',
+                                "[1:a]apad[a1];[0:a][a1]amerge=inputs=2[aout]",
+                                '-map',
+                                '[aout]',
+                                '-ac',
+                                '2', tmp_mp4])
+                            audio = tmp_mp4
+
+                    runffmpeg([
+                        '-y',
+                        '-i',
+                        info['video'],
+                        '-i',
+                        os.path.normpath(audio),
+                        '-c:v',
+                        'copy' if Path(info['video']).suffix.lower() == '.mp4' else 'libx265',
+                        "-c:a",
+                        "aac",
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "1:a:0",
+                        "-shortest",
+                        os.path.normpath(result_file)
+                    ],force_cpu=False)
+                except Exception as e:
+                    from videotrans.configure.excepts import get_msg_from_except
+                    self.post(type='error', text=get_msg_from_except(e))
+                finally:
+                    percent += round(100 / length, 2)
+                    self.post(type='jd', text=f'{percent if percent <= 100 else 99}%')
+            self.post(type='ok', text=tr("Ended"))
+
+    def feed(d):
+        if winobj.has_done:
+            return
+        d = json.loads(d)
+        if d['type'] == "error":
+            winobj.has_done = True
+            show_error(d['text'])
+            winobj.startbtn.setText(tr("start operate"))
+            winobj.startbtn.setDisabled(False)
+            winobj.loglabel.setText('')
+        elif d['type'] == 'jd':
+            winobj.startbtn.setText(d['text'])
+        elif d['type'] == 'logs':
+            winobj.loglabel.setText(d['text'])
+        elif d['type'] == 'ok':
+            winobj.has_done = True
+            winobj.startbtn.setText(tr('zhixingwc'))
+            winobj.startbtn.setDisabled(False)
+            winobj.loglabel.setText(tr('quanbuend'))
+
+    def get_file():
+        dirname = QFileDialog.getExistingDirectory(winobj,tr('selectsavedir'),
+                                                   params.get('last_opendir',''))
+        winobj.folder.setText(dirname)
+
+    def start():
+        winobj.has_done = False
+        folder = winobj.folder.text()
+        if not folder or not Path(folder).exists() or not Path(folder).is_dir():
+            show_error(
+                tr("You must select the folder where the video and audio with the same name exists."))
+            return
+
+        winobj.startbtn.setText(
+            tr("under implementation in progress..."))
+        winobj.loglabel.setText('')
+        winobj.startbtn.setDisabled(True)
+
+        task = CompThread(parent=winobj, folder=folder, remain=winobj.remain.isChecked(),
+                          audio_process=winobj.audio_process.currentIndex())
+
+        task.uito.connect(feed)
+        task.start()
+
+
+    winobj = get_cls(Path(__file__).stem)()
+    def _bind():
+        winobj.videobtn.clicked.connect(lambda: get_file())
+        winobj.startbtn.clicked.connect(start)
+    _bind()
+    return winobj

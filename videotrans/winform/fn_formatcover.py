@@ -1,0 +1,106 @@
+# 音视频格式转换
+
+
+def openwin():
+    from videotrans.winform import get_cls
+    from videotrans.util._ffmpeg_runner import runffmpeg
+    from videotrans.util.help_misc import show_error
+    import json
+    import os
+    import shutil
+    from pathlib import Path
+    from PySide6.QtCore import QThread, Signal, QUrl,QTimer
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QFileDialog
+
+    from videotrans.configure import constants
+    from videotrans.configure.config import tr, params
+
+
+    class CompThread(QThread):
+        uito = Signal(str)
+
+        def __init__(self, *, parent=None, videourls=None, target_format=""):
+            super().__init__(parent=parent)
+            self.videourls = videourls
+            self.target_format = target_format.lower()
+
+        def post(self, type='logs', text=""):
+            self.uito.emit(json.dumps({"type": type, "text": text}))
+
+        def run(self):
+            try:
+                target_dir=winobj.output_data.text()
+                for i, v in enumerate(self.videourls):
+                    raw_path = Path(v)
+                    # 格式不变直接复制
+                    if raw_path.suffix.lower() == self.target_format:
+                        shutil.copy2(v, os.path.normpath(target_dir + f'/{raw_path.name}'))
+                        continue
+                    runffmpeg([
+                        "-y",
+                        "-i",
+                        os.path.normpath(v),
+                        os.path.normpath(target_dir + f"/{Path(v).stem}.{self.target_format}")
+                    ])
+                    jd = round((i + 1) * 100 / len(self.videourls), 2)
+                    self.post(type='jd', text=f'{jd}%')
+            except Exception as e:
+                from videotrans.configure.excepts import get_msg_from_except
+                self.post(type='error', text=get_msg_from_except(e))
+            else:
+                self.post(type="ok", text='Ended')
+
+    def feed(d):
+        if winobj.has_done:
+            return
+        d = json.loads(d)
+        if d['type'] == "error":
+            winobj.has_done = True
+            show_error(d['text'])
+            winobj.startbtn.setText(tr("start operate"))
+            winobj.startbtn.setDisabled(False)
+        elif d['type'] == 'jd' or d['type'] == 'logs':
+            winobj.startbtn.setText(d['text'])
+        else:
+            winobj.has_done = True
+            winobj.startbtn.setText(tr('zhixingwc'))
+            winobj.startbtn.setDisabled(False)
+            winobj.videourls = []
+
+    def get_file():
+        format_str = " ".join(['*.' + f for f in constants.VIDEO_EXTS + constants.AUDIO_EXITS])
+        fnames, _ = QFileDialog.getOpenFileNames(winobj, tr('selectmp4'),
+                                                 params['last_opendir'],
+                                                 f"Video files({format_str})")
+        if len(fnames) < 1:
+            return
+        winobj.videourls = []
+        for it in fnames:
+            winobj.videourls.append(it)
+
+        if len(winobj.videourls) > 0:
+            params['last_opendir'] = os.path.dirname(fnames[0])
+            winobj.pathdir.setText(",".join(winobj.videourls))
+
+    def start():
+        winobj.has_done = False
+        if len(winobj.videourls) < 1:
+            show_error(tr("Must select videos or audio"))
+            return
+
+        winobj.startbtn.setText(
+            tr("under implementation in progress..."))
+        winobj.startbtn.setDisabled(True)
+        target_format = winobj.formatlist.currentText()
+        task = CompThread(parent=winobj, videourls=winobj.videourls, target_format=target_format)
+        task.uito.connect(feed)
+        task.start()
+
+
+    winobj = get_cls(Path(__file__).stem)()
+    def _bind():
+        winobj.selectbtn.clicked.connect(lambda: get_file())
+        winobj.startbtn.clicked.connect(start)
+    _bind()
+    return winobj

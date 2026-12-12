@@ -1,0 +1,113 @@
+
+
+def openwin():
+    from videotrans.winform import get_cls
+    from videotrans.util._ffmpeg_runner import runffmpeg
+    from videotrans.util.help_misc import show_error
+    import json
+    import os
+    from pathlib import Path
+    from PySide6.QtCore import QThread, Signal
+    from PySide6.QtWidgets import QFileDialog
+    from videotrans.configure import constants
+    from videotrans.configure.config import tr, params
+
+
+    class CompThread(QThread):
+        uito = Signal(str)
+
+        def __init__(self, *, parent=None, videourls=None, export_video):
+            super().__init__(parent=parent)
+            self.videourls = videourls
+            self.export_video = export_video
+
+        def post(self, type='logs', text=""):
+            self.uito.emit(json.dumps({"type": type, "text": text}))
+
+        def run(self):
+            try:
+                target_dir=winobj.output_data.text()
+                for i, v in enumerate(self.videourls):
+                    runffmpeg([
+                        "-y",
+                        "-i",
+                        os.path.normpath(v),
+                        "-vn",
+                        "-ac",
+                        "2",
+                        "-ar",
+                        "48000",
+                        "-c:a",
+                        "pcm_s16le",
+                        os.path.normpath(target_dir + f"/{Path(v).stem}.wav")
+                    ])
+                    if self.export_video:
+                        runffmpeg([
+                            "-y",
+                            "-i",
+                            os.path.normpath(v),
+                            "-an",
+                            "-c:v",
+                            "copy",
+                            os.path.normpath(target_dir + f"/{Path(v).stem}-novoice.mp4")
+                        ])
+                    jd = round((i + 1) * 100 / len(self.videourls), 2)
+                    self.post(type='jd', text=f'{jd}%')
+            except Exception as e:
+                from videotrans.configure.excepts import get_msg_from_except
+                self.post(type='error', text=get_msg_from_except(e))
+            else:
+                self.post(type="ok", text='Ended')
+
+    def feed(d):
+        if winobj.has_done:
+            return
+        d = json.loads(d)
+        if d['type'] == "error":
+            winobj.has_done = True
+            show_error(d['text'])
+            winobj.startbtn.setText(tr("start operate"))
+            winobj.startbtn.setDisabled(False)
+        elif d['type'] == 'jd' or d['type'] == 'logs':
+            winobj.startbtn.setText(d['text'])
+        else:
+            winobj.has_done = True
+            winobj.startbtn.setText(tr('zhixingwc'))
+            winobj.startbtn.setDisabled(False)
+            winobj.videourls = []
+
+    def get_file():
+        format_str = " ".join(['*.' + f for f in constants.VIDEO_EXTS])
+        fnames, _ = QFileDialog.getOpenFileNames(winobj, tr('selectmp4'),
+                                                 params['last_opendir'],
+                                                 f"Video files({format_str})")
+        if len(fnames) < 1:
+            return
+        winobj.videourls = []
+        for it in fnames:
+            winobj.videourls.append(it)
+
+        if len(winobj.videourls) > 0:
+            params['last_opendir'] = os.path.dirname(fnames[0])
+            winobj.videourl.setText(",".join(winobj.videourls))
+
+    def start():
+        if len(winobj.videourls) < 1:
+            show_error(tr("Must select video"))
+            return
+        winobj.has_done = False
+
+        winobj.startbtn.setText(
+            tr("under implementation in progress..."))
+        winobj.startbtn.setDisabled(True)
+        task = CompThread(parent=winobj, videourls=winobj.videourls, export_video=winobj.getvideo.isChecked())
+        task.uito.connect(feed)
+        task.start()
+
+
+    winobj = get_cls(Path(__file__).stem)()
+    def _bind():
+        winobj.videobtn.clicked.connect(lambda: get_file())
+        winobj.startbtn.clicked.connect(start)
+    _bind()
+    return winobj

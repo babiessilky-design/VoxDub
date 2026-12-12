@@ -1,0 +1,71 @@
+
+
+def openwin():
+    from videotrans.winform import get_cls
+    from videotrans.util.help_misc import show_error, get_md5
+    import os
+    from videotrans.configure import constants
+    from pathlib import Path
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QFileDialog
+    from videotrans.configure.config import tr,app_cfg, params
+
+    def get_file():
+        format_str = " ".join(['*.' + f for f in constants.VIDEO_EXTS + constants.AUDIO_EXITS])
+        fname, _ = QFileDialog.getOpenFileName(winobj, "Select audio or video",
+                                               params.get('last_opendir',''),
+                                               f"files({format_str})")
+        if fname:
+            winobj.fromfile.setText(fname)
+
+    def update(d):
+        # 更新
+        if d == 'succeed':
+            winobj.set.setText(tr('Separate End/Restart'))
+            winobj.logs.setText('Succeed ended')
+        elif d == 'end':
+            winobj.set.setText(tr('Start Separate'))
+            winobj.logs.setText('')
+        elif d.startswith('logs:'):
+            if len(d) > 5:
+                winobj.set.setText(d[5:])
+        elif d.startswith('error:'):
+            show_error(d[6:])
+        
+        if not d.startswith('logs:'):
+            winobj.has_done = False
+            winobj.set.setText(tr('Start Separate'))
+
+    def start():
+        # 开始处理分离，判断是否选择了源文件
+        file = winobj.fromfile.text()
+        if not file or not os.path.exists(file):
+            show_error(tr('must select audio or video file'))
+            return
+
+        uuid = get_md5(file)
+        # 已在执行，在此点击停止
+        if winobj.has_done:
+            winobj.has_done = False
+            winobj.set.setText(tr('Start Separate'))
+            return
+        winobj.has_done = True
+
+        winobj.set.setText(tr('Start Separate...'))
+        # 判断名称是否正常
+        # 创建文件夹
+        winobj.logs.setText('')
+        # 开始分离
+        from videotrans.task.separate_worker import SeparateWorker
+        winobj.task = SeparateWorker(parent=winobj, file=file, out=winobj.output_data.text(), uuid=uuid)
+        winobj.task.finish_event.connect(update)
+        winobj.task.start()
+    
+
+
+    winobj = get_cls(Path(__file__).stem)()
+    def _bind():
+        winobj.selectfile.clicked.connect(get_file)
+        winobj.set.clicked.connect(start)
+    _bind()
+    return winobj

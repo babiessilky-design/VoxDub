@@ -1,0 +1,96 @@
+
+
+def openwin():
+    from videotrans.winform import get_cls
+    import json
+    from videotrans.util._ffmpeg_runner import runffmpeg
+    from videotrans.util.help_misc import show_error
+    import os
+    from pathlib import Path
+    from PySide6.QtCore import QThread, Signal
+    from PySide6.QtWidgets import QFileDialog
+    from videotrans.configure import constants
+    from videotrans.configure.config import tr, params
+
+
+    class CompThread(QThread):
+        uito = Signal(str)
+
+        def __init__(self, *, parent=None, videourls=None):
+            super().__init__(parent=parent)
+            self.videourls = videourls
+            self.file = os.path.normpath(f'{winobj.output_data.text()}/{Path(self.videourls[0]).stem}-{Path(self.videourls[1]).stem}.wav')
+
+        def post(self, type='logs', text=""):
+            self.uito.emit(json.dumps({"type": type, "text": text}))
+
+        def run(self):
+            try:
+                runffmpeg([
+                    '-y',
+                    '-i',
+                    os.path.normpath(self.videourls[0]),
+                    '-i',
+                    os.path.normpath(self.videourls[1]),
+                    '-filter_complex',
+                    "[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2",
+                    '-ac',
+                    '2',
+                    self.file
+                ])
+            except Exception as e:
+                self.post(type='error', text=str(e))
+            else:
+                self.post(type='ok', text=self.file)
+
+    def feed(d):
+        if winobj.has_done:
+            return
+        d = json.loads(d)
+        if d['type'] == "error":
+            winobj.has_done = True
+            show_error(d['text'])
+            winobj.hun_startbtn.setText(tr("start operate"))
+            winobj.hun_startbtn.setDisabled(False)
+        elif d['type'] == 'logs':
+            winobj.hun_startbtn.setText(d['text'])
+        else:
+            winobj.has_done = True
+            winobj.hun_startbtn.setText(tr("Ended/Start operate"))
+            winobj.hun_startbtn.setDisabled(False)
+
+    def get_file(num=1):
+        format_str = " ".join(['*.' + f for f in constants.AUDIO_EXITS])
+        fname, _ = QFileDialog.getOpenFileName(winobj, 'Select Audio', params.get('last_opendir',''),
+                                               f"Audio files({format_str})")
+        if not fname:
+            return
+        if num == 1:
+            winobj.hun_file1.setText(fname)
+        else:
+            winobj.hun_file2.setText(fname)
+        params['last_opendir'] = os.path.dirname(fname)
+
+    def start():
+        winobj.has_done = False
+        audio1 = winobj.hun_file1.text()
+        audio2 = winobj.hun_file2.text()
+        if not audio1 or not audio2:
+            show_error(tr("Must select video"))
+            return
+
+        winobj.hun_startbtn.setText(
+            tr("In Progress..."))
+        winobj.hun_startbtn.setDisabled(True)
+        task = CompThread(parent=winobj, videourls=[audio1, audio2])
+        task.uito.connect(feed)
+        task.start()
+
+
+    winobj = get_cls(Path(__file__).stem)()
+    def _bind():
+        winobj.hun_file1btn.clicked.connect(lambda: get_file(1))
+        winobj.hun_file2btn.clicked.connect(lambda: get_file(2))
+        winobj.hun_startbtn.clicked.connect(start)
+    _bind()
+    return winobj

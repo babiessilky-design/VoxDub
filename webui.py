@@ -1756,6 +1756,10 @@ def build_ui(theme=None, css=None):
                             video_autorate = gr.Checkbox(
                                 label=tr("Video Slowdown"), value=False
                             )
+                            strict_speech_sync = gr.Checkbox(
+                                label=tr("Strict Speech-End Sync"),
+                                value=str(_user_settings.get("strict_speech_sync", "true")).lower() not in ("false", "0"),
+                            )
                         with gr.Row():
                             voice_rate = gr.Slider(
                                 minimum=-50,
@@ -2194,11 +2198,14 @@ def build_ui(theme=None, css=None):
                         nums_diariz_val,
                         cuda_val,
                         device_val,
+                        strict_sync_val,
                 ):
                     print(f"{file_path=}")
                     if not file_path:
                         yield tr("Please select a video or audio file first"), None, [], _BTN_IDLE
                         return
+                    _user_settings["strict_speech_sync"] = bool(strict_sync_val)
+                    _save_settings(_user_settings)
                     if speaker_engine_val:
                         _user_settings["speaker_type"] = str(speaker_engine_val)
                         _save_settings(_user_settings)
@@ -2518,6 +2525,7 @@ def build_ui(theme=None, css=None):
                         nums_diariz,
                         cuda_accel,
                         device_choice,
+                        strict_speech_sync,
                     ],
                     outputs=[log_output, video_preview, result_files, start_btn],
                 )

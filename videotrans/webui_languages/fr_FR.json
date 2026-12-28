@@ -625,5 +625,6 @@
     "STT Stage 1/3: Preparing 16kHz audio...": "Étape 1/3 : Préparation de l'audio 16 kHz...",
     "STT Stage 2/3: Running speech recognition...": "Étape 2/3 : Reconnaissance vocale en cours...",
     "STT Stage 3/3: Speaker diarization & export...": "Étape 3/3 : Diarisation et export des fichiers...",
-    "Transcription completed!": "Transcription terminée !"
+    "Transcription completed!": "Transcription terminée !",
+    "Strict Speech-End Sync": "Sync strict (arrêter la voix quand l'orateur finit)"
 }

@@ -624,6 +624,7 @@
     "STT Stage 1/3: Preparing 16kHz audio...": "Stage 1/3: Preparing 16kHz audio...",
     "STT Stage 2/3: Running speech recognition...": "Stage 2/3: Running speech recognition...",
     "STT Stage 3/3: Speaker diarization & export...": "Stage 3/3: Speaker diarization & export...",
-    "Transcription completed!": "Transcription completed!"
+    "Transcription completed!": "Transcription completed!",
+    "Strict Speech-End Sync": "Strict sync (stop voice when speaker stops)"
 }
 

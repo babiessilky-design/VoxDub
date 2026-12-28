@@ -627,5 +627,6 @@
     "STT Stage 1/3: Preparing 16kHz audio...": "阶段 1/3：准备 16kHz 音频...",
     "STT Stage 2/3: Running speech recognition...": "阶段 2/3：正在执行语音识别...",
     "STT Stage 3/3: Speaker diarization & export...": "阶段 3/3：说话人分离与导出...",
-    "Transcription completed!": "转录完成！"
+    "Transcription completed!": "转录完成！",
+    "Strict Speech-End Sync": "严格同步（说话结束即停，不拖进静音）"
 }

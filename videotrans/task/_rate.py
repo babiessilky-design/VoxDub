@@ -323,6 +323,14 @@ class SpeedRate:
         # 超过 50 和 10 会发生致命错误
         self.max_audio_speed_rate = float(settings.get('max_audio_speed_rate', 50))
         self.max_video_pts_rate = float(settings.get('max_video_pts_rate', 10))
+        # Strict speech-end sync: fit dubbed speech into the original speech window
+        # instead of bleeding into silent gaps (crucial for zh -> fr / en dubbing).
+        _raw_strict = settings.get('strict_speech_sync', True)
+        if isinstance(_raw_strict, str):
+            self.strict_speech_sync = _raw_strict.strip().lower() not in ('false', '0', 'no', '')
+        else:
+            self.strict_speech_sync = bool(_raw_strict)
+        self.strict_max_speed_rate = 1.75
         # 存放待 音频加速 数据
         self.audio_data = []
         # 存放待视频慢速 数据
@@ -398,6 +406,12 @@ class SpeedRate:
 
         logger.debug(f'原始视频时长：{self.raw_total_time=}ms')
 
+        # Record original speech duration BEFORE padding line 0 or last line into silences
+        for current in self.queue_tts:
+            current['orig_start_raw'] = current['start_time']
+            current['orig_end_raw'] = current['end_time']
+            current['speech_duration'] = max(0, current['end_time'] - current['start_time'])
+
         # 强制第一条字幕开始时间为0
         if self.queue_tts[0]['start_time'] > 0:
             self.audio0_left_pad = self.queue_tts[0]['start_time']
@@ -458,14 +472,31 @@ class SpeedRate:
 
             # 仅音频加速
             if self.should_audiorate and not self.should_videorate:
-                # 配音大于原字幕时长时，对音频做加速处理，短于时不处理，在合并时末尾加静音
+                # Default slot allows bleeding into the silence before the next speaker.
+                # When strict_speech_sync is enabled, target the ORIGINAL speech end time
+                # (capped at strict_max_speed_rate so short phrases never sound like chipmunks),
+                # and never exceed source_duration so lines never overlap.
+                speech_dur = it.get('speech_duration') or source_duration
+                # For line 0, exclude the leading intro silence (audio0_left_pad) from the available slot
+                slot_limit = (
+                    max(1, source_duration - self.audio0_left_pad)
+                    if (i == 0 and self.strict_speech_sync and self.audio0_left_pad > 0)
+                    else source_duration
+                )
+                target_window = slot_limit
+                if self.strict_speech_sync and 0 < speech_dur < slot_limit:
+                    natural_fast = int(dubb_duration / self.strict_max_speed_rate) if dubb_duration > speech_dur else speech_dur
+                    target_window = min(slot_limit, max(speech_dur, natural_fast))
+
                 ratio = 1.0
-                if dubb_duration > source_duration:
-                    ratio = dubb_duration / source_duration
+                if dubb_duration > target_window:
+                    ratio = dubb_duration / target_window
                     if ratio > self.max_audio_speed_rate:
                         audio_target = int(dubb_duration / self.max_audio_speed_rate)
                     else:
-                        audio_target = source_duration
+                        audio_target = target_window
+                else:
+                    audio_target = dubb_duration
                 # 存在音频加速并且不存在视频慢速时，注册音频加速的任务
                 # 存在视频慢速时，无论是否选择音频加速，都会强制应用，区别仅在于视频慢速幅度不同
                 self.audio_data.append({
@@ -474,7 +505,7 @@ class SpeedRate:
                     "target_time": audio_target  # 变速结束后需达到的目标时长
                 })
                 logger.debug(
-                    f'仅音频加速: {dubb_duration=}ms, {audio_target=}ms, ratio={min(ratio, self.max_audio_speed_rate)}')
+                    f'仅音频加速(strict={self.strict_speech_sync}): speech={speech_dur}ms, slot={source_duration}ms, dubb={dubb_duration}ms, target={audio_target}ms, ratio={min(ratio, self.max_audio_speed_rate):.2f}')
                 continue
 
 
@@ -670,7 +701,11 @@ class SpeedRate:
             logger.debug(f'第0条字幕原始左偏移值: {self.audio0_left_pad=}')
             _audio0_ms = len(AudioSegment.from_file(self.queue_tts[0]['filename']))
             _sub_ms = self.queue_tts[0]['end_time']
-            if _sub_ms > _audio0_ms:  # 大于音频片段，第0条字幕开始时间应右移
+            if self.strict_speech_sync and self.should_audiorate and not self.should_videorate:
+                # Keep the first voiceover aligned to the speaker's real start time
+                self.queue_tts[0]['start_time'] = self.audio0_left_pad
+                self.queue_tts[0]['source_duration'] = max(0, self.queue_tts[0]['end_time'] - self.audio0_left_pad)
+            elif _sub_ms > _audio0_ms:  # 大于音频片段，第0条字幕开始时间应右移
                 _start_time = min(_sub_ms - _audio0_ms, self.audio0_left_pad)
                 logger.debug(f'第0条字幕需恢复偏移值:{_start_time=}')
                 self.queue_tts[0]['start_time'] = _start_time

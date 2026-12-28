@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 
+import json
 import shutil,os
 import subprocess
 import traceback, time,platform
@@ -13,19 +14,46 @@ from videotrans.util.help_down import down_file_from_hf
 from videotrans.util.help_audiocpp import exec_audiocpp
 
 OS_TYPE=platform.system()
+def _safe_sep_threads() -> int:
+    try:
+        configured = int(settings.get('noise_separate_nums', 2) or 2)
+    except (TypeError, ValueError):
+        configured = 2
+    cpus = os.cpu_count() or 2
+    return max(1, min(configured, cpus))
+
+
+def _log_json(logs_file, text: str, msg_type: str = "logs") -> None:
+    _write_log(logs_file, json.dumps({"type": msg_type, "text": text}, ensure_ascii=False))
+
+
+def _make_download_cb(logs_file):
+    last_t = [0.0]
+
+    def _cb(msg):
+        now = time.time()
+        if now - last_t[0] < 2.0:
+            return
+        last_t[0] = now
+        if isinstance(msg, str):
+            _log_json(logs_file, f"Downloading separation model: {msg}")
+    return _cb
+
+
 def vocal_bgm(*, input_file, vocal_file, instr_file, logs_file=None, uvr_models="UVR-MDX-NET-Inst_HQ_4",**kw):
     if uvr_models in ['mel_band_roformer','bs_roformer']:
         return _use_audiocpp(uvr_models=uvr_models,input_file=input_file, vocal_file=vocal_file, instr_file=instr_file,logs_file=logs_file,device_name=kw.get('device_name'))
-    _write_log(logs_file, "downloading models...")
+    _log_json(logs_file, f"Checking/downloading vocal separation model ({uvr_models})...")
+    dl_cb = _make_download_cb(logs_file)
     if uvr_models.startswith('spleeter'):
         down_file_from_hf(f'{ROOT_DIR}/models/onnx', [
             UVR_URL_HF.replace('{}','vocals.fp16.onnx').replace('https://huggingface.co',''),
             UVR_URL_HF.replace('{}','accompaniment.fp16.onnx').replace('https://huggingface.co','')
-        ])
+        ], callback=dl_cb)
     else:
         down_file_from_hf(f'{ROOT_DIR}/models/onnx', [
             UVR_URL_HF.replace('{}',f'{uvr_models}.onnx').replace('https://huggingface.co','')
-        ])
+        ], callback=dl_cb)
     if uvr_models.startswith('spleeter'):
         return vocal_bgm_spleeter(input_file=input_file, vocal_file=vocal_file, instr_file=instr_file,
                                   logs_file=logs_file)
@@ -33,6 +61,8 @@ def vocal_bgm(*, input_file, vocal_file, instr_file, logs_file=None, uvr_models=
     import numpy as np
     import sherpa_onnx
     import soundfile as sf
+
+    num_threads = _safe_sep_threads()
 
     def create_offline_source_separation():
         model = f"{ROOT_DIR}/models/onnx/{uvr_models}.onnx"
@@ -45,7 +75,7 @@ def vocal_bgm(*, input_file, vocal_file, instr_file, logs_file=None, uvr_models=
                 uvr=sherpa_onnx.OfflineSourceSeparationUvrModelConfig(
                     model=model,
                 ),
-                num_threads=int(settings.get('noise_separate_nums', 4)),
+                num_threads=num_threads,
                 debug=False,
                 provider="cpu",
             )
@@ -70,7 +100,7 @@ def vocal_bgm(*, input_file, vocal_file, instr_file, logs_file=None, uvr_models=
 
     start = time.time()
     try:
-        _write_log(logs_file, "vocals non_vocals...")
+        _log_json(logs_file, f"Separating vocals & BGM with {uvr_models} ({num_threads} CPU threads)...")
         sp = create_offline_source_separation()
         samples, sample_rate = load_audio(input_file)
         samples = np.ascontiguousarray(samples)
@@ -86,7 +116,7 @@ def vocal_bgm(*, input_file, vocal_file, instr_file, logs_file=None, uvr_models=
         sf.write(instr_file, non_vocals, samplerate=output.sample_rate)
 
         elapsed_seconds = end - start
-        _write_log(logs_file, f" use time:{elapsed_seconds:.3f}s")
+        _log_json(logs_file, f"Vocal separation done ({uvr_models}) in {elapsed_seconds:.1f}s")
         logger.debug(f'分离背景声和人声成功[{uvr_models}],耗时 {elapsed_seconds:.3f}s')
         return True, None
     except Exception as e:
@@ -105,7 +135,7 @@ def _use_audiocpp(*,uvr_models, input_file, vocal_file, instr_file,logs_file=Non
         _URL=AUDIO_CPP_BS
     # 下载 分离 模型
     if not Path(model_file).exists():
-        _write_log(logs_file,"downloading models...")
+        _log_json(logs_file, f"Downloading {uvr_models} model...")
         down_file_from_hf(
                 f'{ROOT_DIR}/models',
                 [_URL],
@@ -150,6 +180,9 @@ def vocal_bgm_spleeter(*, input_file, vocal_file, instr_file, logs_file=None,**k
     import sherpa_onnx
     import soundfile as sf
 
+    num_threads = _safe_sep_threads()
+    _log_json(logs_file, f"Separating vocals & BGM with spleeter ({num_threads} CPU threads)...")
+
     def create_offline_source_separation():
         vocals = f"{ROOT_DIR}/models/onnx/vocals.fp16.onnx"
         accompaniment = f"{ROOT_DIR}/models/onnx/accompaniment.fp16.onnx"
@@ -159,7 +192,7 @@ def vocal_bgm_spleeter(*, input_file, vocal_file, instr_file, logs_file=None,**k
                     vocals=vocals,
                     accompaniment=accompaniment,
                 ),
-                num_threads=int(settings.get('noise_separate_nums', 4)),
+                num_threads=num_threads,
                 debug=False,
                 provider="cpu",
             )
@@ -202,7 +235,7 @@ def vocal_bgm_spleeter(*, input_file, vocal_file, instr_file, logs_file=None,**k
         sf.write(instr_file, non_vocals, samplerate=output.sample_rate)
 
         elapsed_seconds = end - start
-        _write_log(logs_file, f" use time:{elapsed_seconds:.3f}s")
+        _log_json(logs_file, f"Vocal separation done (spleeter) in {elapsed_seconds:.1f}s")
         logger.debug(f"分离背景声和人声成功[spleeter],耗时: {elapsed_seconds:.3f}s")
         return True, None
     except Exception as e:

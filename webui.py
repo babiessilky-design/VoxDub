@@ -2359,9 +2359,76 @@ def build_ui(theme=None, css=None):
                                 tr("Final assembly completed"),
                             ),
                         ]
+                        import queue as _queue
+                        import threading as _threading
+
+                        def _run_stage_streaming(stage_label, method_name):
+                            msg_q = _queue.Queue()
+                            err_box = [None]
+                            done_ev = _threading.Event()
+                            prev_hook = getattr(app_cfg, "webui_log_hook", None)
+
+                            def _hook(m):
+                                clean = (m or "").strip()
+                                if clean:
+                                    msg_q.put(clean)
+
+                            def _worker():
+                                try:
+                                    getattr(trk, method_name)()
+                                except Exception as exc:
+                                    err_box[0] = exc
+                                finally:
+                                    done_ev.set()
+
+                            app_cfg.webui_log_hook = _hook
+                            t0 = time.time()
+                            last_hb = t0
+                            th = _threading.Thread(target=_worker, daemon=True)
+                            th.start()
+                            try:
+                                while not done_ev.is_set() or not msg_q.empty():
+                                    drained = False
+                                    while True:
+                                        try:
+                                            m = msg_q.get_nowait()
+                                            # Collapse repetitive "Transcoding video Xs" / "Merging Xs" lines
+                                            if (
+                                                log_lines
+                                                and (
+                                                    m.startswith(("Transcoding video", "Merging  "))
+                                                    and any(
+                                                        p in log_lines[-1]
+                                                        for p in ("Transcoding video", "Merging  ")
+                                                    )
+                                                )
+                                            ):
+                                                log_lines[-1] = f"[{time.strftime('%H:%M:%S')}]   ↳ {m}"
+                                            else:
+                                                log_lines.append(f"[{time.strftime('%H:%M:%S')}]   ↳ {m}")
+                                            if len(log_lines) > 250:
+                                                del log_lines[:50]
+                                            drained = True
+                                        except _queue.Empty:
+                                            break
+                                    now = time.time()
+                                    if drained:
+                                        last_hb = now
+                                        yield "\n".join(log_lines)
+                                    elif now - last_hb >= 5.0 and not done_ev.is_set():
+                                        last_hb = now
+                                        yield "\n".join(log_lines) + f"\n[⏳ {stage_label} — {int(now - t0)}s elapsed...]"
+                                    if not done_ev.is_set():
+                                        time.sleep(0.5)
+                            finally:
+                                app_cfg.webui_log_hook = prev_hook
+                            if err_box[0] is not None:
+                                raise err_box[0]
+
                         for stage_name, method, done_msg in stages:
                             yield log(stage_name), None, [], _BTN_RUNNING
-                            getattr(trk, method)()
+                            for live_text in _run_stage_streaming(stage_name, method):
+                                yield live_text, None, [], _BTN_RUNNING
                             if method != "assembling":
                                 yield log(f"✓ {done_msg}"), None, [], _BTN_RUNNING
 

@@ -43,14 +43,6 @@ class PrepareMixin:
         if vail_file(raw_instrument):
             shutil.copy2(raw_instrument, os.path.normpath(self.cfg.instrument))
 
-        if not self.is_audio_trans and self.cfg.app_mode != 'tiqu':
-            app_cfg.queue_novice[self.uuid] = 'ing'
-            if not self.is_copy_video:
-                self.signal(text=tr("Video needs transcoded and take a long time.."))
-            run_in_threadpool(self._split_novoice_byraw)
-        else:
-            app_cfg.queue_novice[self.uuid] = 'end'
-
         if audio_stream_len > 0 and self.cfg.is_separate and (
                 not vail_file(self.cfg.vocal) or not vail_file(self.cfg.instrument)):
             self.signal(text=tr('Separating background music'))
@@ -61,6 +53,14 @@ class PrepareMixin:
             finally:
                 if not vail_file(self.cfg.vocal) or not vail_file(self.cfg.instrument):
                     self.cfg.is_separate = False
+
+        if not self.is_audio_trans and self.cfg.app_mode != 'tiqu':
+            app_cfg.queue_novice[self.uuid] = 'ing'
+            if not self.is_copy_video:
+                self.signal(text=tr("Video needs transcoded and take a long time.."))
+            run_in_threadpool(self._split_novoice_byraw)
+        else:
+            app_cfg.queue_novice[self.uuid] = 'end'
 
         if audio_stream_len > 0 and not vail_file(self.cfg.source_wav) and vail_file(self.cfg.vocal):
             cmd = [
@@ -144,6 +144,8 @@ class PrepareMixin:
     def _split_novoice_byraw(self):
         import os
         from videotrans.configure.config import settings
+        _name = os.path.basename(self.cfg.novoice_mp4)
+        enc_qua = [] if self.is_copy_video else ['-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p']
         cmd = [
             "-y",
             "-fflags",
@@ -152,10 +154,8 @@ class PrepareMixin:
             self.cfg.name,
             "-an",
             "-c:v",
-            "copy" if self.is_copy_video else f"libx264"
+            "copy" if self.is_copy_video else "libx264"
         ]
-        _name = os.path.basename(self.cfg.novoice_mp4)
-        enc_qua = [] if self.is_copy_video else ['-crf', '18']
         if self.is_copy_video or settings.get('force_lib'):
             return runffmpeg(cmd + enc_qua + [_name], noextname=self.uuid, cmd_dir=self.cfg.cache_folder)
 
@@ -167,16 +167,19 @@ class PrepareMixin:
                 "+genpts",
             ]
             cmd += hw_decode_args
-
             cmd += [
                 "-i",
                 self.cfg.name,
                 "-an",
                 "-c:v",
                 vcodec,
-                _name
             ]
-            self._subprocess(cmd)
+            if vcodec == "libx264":
+                cmd += ['-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p']
+            elif enc_args:
+                cmd += enc_args
+            cmd += [_name]
+            self._subprocess(cmd, label="Transcoding video")
             app_cfg.queue_novice[self.uuid] = 'end'
         except Exception as e:
             logger.exception(f'硬件分离无声视频失败,尝试软分离 {e}', exc_info=True)
@@ -189,6 +192,12 @@ class PrepareMixin:
                 "-an",
                 "-c:v",
                 "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
                 _name
             ], noextname=self.uuid, cmd_dir=self.cfg.cache_folder, force_cpu=True)
 
@@ -229,16 +238,24 @@ class PrepareMixin:
             return
 
         title = tr('Separating vocals and background music, which may take a longer time')
-        uvr_models = settings.get('uvr_models')
+        uvr_models = settings.get('uvr_models') or 'spleeter'
         from videotrans.process.prepare_audio import vocal_bgm
-        kw = {"input_file": tmpfile, "vocal_file": self.cfg.vocal, "instr_file": self.cfg.instrument,
-              "uvr_models": uvr_models,"is_cuda":self.cfg.is_cuda}
+        # sherpa_onnx UVR/spleeter runs on CPU; only audio.cpp roformer models use GPU
+        sep_uses_gpu = uvr_models in ['mel_band_roformer', 'bs_roformer']
+        kw = {
+            "input_file": tmpfile,
+            "vocal_file": self.cfg.vocal,
+            "instr_file": self.cfg.instrument,
+            "uvr_models": uvr_models,
+            "is_cuda": self.cfg.is_cuda if sep_uses_gpu else False,
+            "logs_file": f"{self.cfg.cache_folder}/vocal_sep_{time.time()}.log",
+        }
         try:
-            if uvr_models in ['mel_band_roformer','bs_roformer']:
+            if sep_uses_gpu:
                 from videotrans.util.help_audiocpp import download_audiocpp_check
                 from videotrans.util.gpus import cpp_device
                 download_audiocpp_check(callback=self._process_callback)
-                kw['device_name']=cpp_device(is_cuda=self.cfg.is_cuda)
+                kw['device_name'] = cpp_device(is_cuda=self.cfg.is_cuda)
 
             rs = self._new_process(callback=vocal_bgm, title=title, kwargs=kw)
             if rs and vail_file(self.cfg.vocal) and vail_file(self.cfg.instrument):

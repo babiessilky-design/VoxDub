@@ -351,21 +351,25 @@ class AssembleMixin:
         global_args = []
         vf_string = f"[0:v]subtitles=filename='{subtitles_file}'[v_out]"
 
-        _preset = settings.get('preset', 'medium')
-        if 'fast' in _preset:
+        _preset = str(settings.get('preset', 'fast') or 'fast')
+        if os.environ.get('VOXDUB_COLAB') == '1' and _preset in ('slow', 'slower', 'veryslow', 'medium'):
+            _preset = 'veryfast'
+        elif 'veryfast' in _preset or 'ultrafast' in _preset or 'superfast' in _preset:
+            _preset = 'veryfast'
+        elif 'fast' in _preset:
             _preset = 'fast'
         elif 'slow' in _preset:
             _preset = 'slow'
 
-        if _preset not in ['fast', 'slow', 'medium']:
-            _preset = 'medium'
+        if _preset not in ['veryfast', 'fast', 'slow', 'medium']:
+            _preset = 'fast'
         enc_args = ['-crf', _crf, '-preset', _preset]
 
         PRESET_MAP = {
-            'nvenc': {'fast': 'p2', 'medium': 'p4', 'slow': 'p7'},
-            'qsv': {'fast': 'fast', 'medium': 'medium', 'slow': 'slow'},
-            'amf': {'fast': 'speed', 'medium': 'balanced', 'slow': 'quality'},
-            'vaapi': {'fast': 'fast', 'medium': 'medium', 'slow': 'slow'},
+            'nvenc': {'veryfast': 'p1', 'fast': 'p2', 'medium': 'p4', 'slow': 'p7'},
+            'qsv': {'veryfast': 'veryfast', 'fast': 'fast', 'medium': 'medium', 'slow': 'slow'},
+            'amf': {'veryfast': 'speed', 'fast': 'speed', 'medium': 'balanced', 'slow': 'quality'},
+            'vaapi': {'veryfast': 'veryfast', 'fast': 'fast', 'medium': 'medium', 'slow': 'slow'},
             'videotoolbox': None
         }
 
@@ -412,7 +416,7 @@ class AssembleMixin:
 
         return global_args, vf_string, vcodec, enc_args
 
-    def _subprocess(self, cmd):
+    def _subprocess(self, cmd, label="Merging"):
         logger.debug(f'[尝试硬件编解码执行命令]\n{" ".join(cmd)}\n')
         if app_cfg.exit_soft:
             return
@@ -441,9 +445,9 @@ class AssembleMixin:
             except subprocess.TimeoutExpired:
                 _t += 0.1
                 _n += 1
-                if _n % 10 == 0:
+                if _n % 50 == 0:
                     self.signal(
-                        text=f'Merging  {round(_t, 1)}s'
+                        text=f'{label}  {round(_t, 1)}s'
                     )
                 if app_cfg.exit_soft:
                     proc.kill()

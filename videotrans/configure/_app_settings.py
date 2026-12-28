@@ -178,7 +178,7 @@ class AppSettings:
             "force_lib": False,
             "hw_decode": False,
             "bit8": False,# 针对 qwen3-tts和glmasr使用8位量化处理？
-            "preset": "slow",
+            "preset": "fast",
             "ffmpeg_cmd": "",
             "aisendsrt": True,
             "dont_notify": False,

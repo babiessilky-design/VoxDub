@@ -43,7 +43,15 @@ class BaseCon:
     def signal(self, **kwargs):
         if app_cfg.exit_soft: return
         if app_cfg.exec_mode=='cli':
-            print(kwargs.get('text'))
+            msg = kwargs.get('text')
+            if msg:
+                print(msg, flush=True)
+                hook = getattr(app_cfg, 'webui_log_hook', None)
+                if callable(hook):
+                    try:
+                        hook(str(msg))
+                    except Exception:
+                        pass
             return
         if 'uuid' not in kwargs or not kwargs.get('uuid'):
             kwargs['uuid'] = self.uuid

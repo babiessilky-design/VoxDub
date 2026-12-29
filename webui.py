@@ -1868,7 +1868,9 @@ def build_ui(theme=None, css=None):
                         _saved_device = str(_user_settings.get("device_name", "auto"))
                         _device_values = [v for _, v in _device_choices]
                         _cuda_devices = [v for v in _device_values if str(v).startswith("cuda")]
-                        if _saved_device in _device_values and not (_saved_device == "auto" and _cuda_devices):
+                        if _cuda_devices and (_is_colab_env() or _saved_device in ("auto", "cpu", "")):
+                            _default_device = _cuda_devices[0]
+                        elif _saved_device in _device_values:
                             _default_device = _saved_device
                         elif _cuda_devices:
                             _default_device = _cuda_devices[0]
@@ -1878,7 +1880,7 @@ def build_ui(theme=None, css=None):
                         with gr.Row():
                             cuda_accel = gr.Checkbox(
                                 label=tr("Enable accelerator"),
-                                value=bool(_user_params.get("is_cuda", True)) if _has_gpu else False,
+                                value=True if _has_gpu else False,
                             )
                             device_choice = gr.Dropdown(
                                 choices=_device_choices,
@@ -2638,7 +2640,7 @@ def build_ui(theme=None, css=None):
                         with gr.Row():
                             stt_cuda_accel = gr.Checkbox(
                                 label=tr("Enable accelerator"),
-                                value=bool(_user_params.get("is_cuda", True)) if _has_gpu else False,
+                                value=True if _has_gpu else False,
                             )
                             stt_device_choice = gr.Dropdown(
                                 choices=_device_choices,
